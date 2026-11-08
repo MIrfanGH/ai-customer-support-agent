@@ -101,6 +101,8 @@ The service never touches the Ticket model directly; it goes through `create_tic
 
 **Threshold derivation (0.35).** Picked from our own score table (`scripts/threshold_score.py`), not generic numbers: lowest in-scope query 0.369, highest out-of-scope query 0.328. The gap is 0.04 on a small query set, so treat 0.35 as provisional: it is sensitive to re-chunking, re-embedding and new queries. Re-derive it (`scripts/threshold_score.py`) after any change that moves similarity scores: chunking, embedding model, corpus, or retrieval/distance logic. Prompt changes don't affect the score. Validate on a larger labelled set that measures both false escalations and unanswerable questions that pass the gate.
 
+**Eval update.** The 41-case run shows answerable and unanswerable queries overlapping in the 0.34-0.37 band (P05 at 0.349, A02 at 0.343), so lowering the threshold to save one case would break another. See section 11.
+
 **Why two gates.** Gate 1 is a cheap deterministic early exit for very weak retrieval. Gate 2 handles the case where the score looks fine but the retrieved text still doesn't answer the question; only the model reading the context can judge that.
 
 
@@ -170,7 +172,7 @@ Errors go back as a `tool` message tied to the failing `tool_call_id`, so the mo
 
 **Caveat on that fallback:** a ticket fallback only helps if ticket creation succeeds. `create_ticket` rolls back and re-raises, so a DB failure would still surface as a 500. Needs an explicit policy (log with request context, return a clear error) rather than assuming escalation always works.
 
-**Known gap:** the code says "one tool" but only `tool_calls[0]` is used. If the model emits parallel tool calls, the extra ones get no tool response, which the OpenAI API rejects on the retry request. Planned fix: `parallel_tool_calls=False`.
+**Parallel tool calls:** `parallel_tool_calls=False` and `temperature=0.0` are set on the call, so the model returns at most one tool call per response and only `tool_calls[0]` is used.
 
 
 
@@ -254,20 +256,21 @@ Settings used: recursive chunker, separators `["\n\n", "\n", ". ", ""]`, chunk_s
 Idempotent: upsert on `(source, chunk_index)`, so re-running doesn't duplicate rows.
 Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is a planned improvement.
 
-## 10. Evaluation status
+## 10. Evaluation
 
-- Spec golden queries (`PROJECT_SPEC.md`): 7 (4 answerable, 2 unanswerable, 1 negative-existence).
-- Earlier results on the pre-tool-calling pipeline: 5/7 passed; Q4 and Q7 failed from over-conservative refusal (`eval/full_pipeline_test_findings.md`).
-- The tool-calling version has only been checked by hand on the example runs in the README. Pending: a scripted eval recording expected vs actual per query (including incorrect escalations and unsupported answers), re-run end to end after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model, or application logic (a prompt change can alter the answer-vs-escalate decision even though it can't change the score).
+- Golden set: `eval/golden_set.json`, 41 cases (direct 16, uncovered 7, paraphrase 5, negation 4, multi-chunk 3, off-topic 3, adversarial 3). 28 should be answered, 13 escalated. The 7 queries in `PROJECT_SPEC.md` predate it.
+- Run: `python -m eval.run_golden_set [IDs]`. gpt-4o-mini, temperature 0, threshold 0.35, top_k 5. `grading.py` checks outcome, gate, required/forbidden phrases and cited sources (format-normalized, not verified against retrieved chunks).
+- Result: 37/41 on the baseline (`eval/results/baseline.json`). A re-run gave the same 37/41 and the same four failures (that run file is local only). Failures: P05 (Gate 1 false escalation, Hinglish query, score 0.349), N01 (Gate 2 false escalation on a negation question), N04 (malformed `sources_used`), U07 (off-question answer, on-topic chunk at 0.70).
+- Diagnosis and fix plan: `eval/REPORT.md`. Re-run all cases after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model or application logic.
+- Open: debug-script scores differ from eval-run scores for P05 (0.310 vs 0.349), U07 and N04. Cause not found yet.
 
 
 ## 11. Known limitations
 
-- Threshold 0.35 is provisional; Q7 (subscription plans) scores 0.369, close to it.
-- Grounding is mitigated, not guaranteed (schema validation, not entailment).
-- If ticket creation fails there is no fallback (see section 6).
-- `sources_used` is model-reported and unchecked; it can cite a source the answer didn't use (Q7 cites `accounts_and_login`).
-- `temperature` not pinned on the tool-calling path; `parallel_tool_calls` not disabled.
-- LLM tool-call failure -> 500 (see section 6).
-- Gate 1 tickets carry no retrieved sources.
-- No conversation memory, reranking, hybrid search, streaming, or auth.
+- **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.349 and got escalated by mistake (P05), while an adversarial question scored 0.343 and was blocked by only 0.007 (A02). That second pass was luck, so I don't treat the threshold as a security control.
+- **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The eval caught mistakes both ways: N01 refused a question the docs could answer, and U07 answered a question the docs don't cover.
+- **Sources are only as good as what the model reports.** `sources_used` comes from the LLM and isn't checked. About 15 of 41 cases carried malformed values (16 in the latest re-run), usually a stray "Source:" prefix and once chunk text. The grader cleans most of them up. The fix is to take sources from the retrieved chunks' metadata instead.
+- **Non-English queries score lower.** The corpus is English only, so questions in other languages match less well.
+- **Failure handling is incomplete.** If the LLM can't produce a valid tool call after 3 tries, `/ask` returns a 500 (I plan to escalate with a ticket instead). If creating the ticket also fails, there is no fallback yet (see section 6).
+- **Gate 1 tickets are thin.** They don't store the retrieved sources yet.
+- **Not built yet:** user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.

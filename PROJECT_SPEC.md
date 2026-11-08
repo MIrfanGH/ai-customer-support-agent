@@ -1,43 +1,37 @@
 # AI Customer Support Agent — Spec
 
 ## Problem
-Answer customer support questions using only the approved support corpus.
+Answer support questions using only the user's approved documents. When the documents can't support an answer, escalate to a human by creating a ticket.
 
 ## Users
-Single-tenant support demo. No user accounts required for MVP.
+Single-tenant for now, no accounts. Planned: users upload their own documents and query them.
 
-## Must Do
-- Answer questions grounded in the support corpus.
-- Return source metadata for retrieved chunks.
-- Refuse when no relevant context is found.
-- Be idempotent on re-ingestion.
+## Built
+- Ingest markdown docs: chunk, embed, store in pgvector. Re-ingestion is idempotent (upsert on source + chunk_index).
+- POST /ask retrieves top-k chunks with similarity scores.
+- Gate 1: top score below threshold (0.35) -> ticket, no LLM call.
+- Gate 2: LLM must call answer_query or escalate_to_human (tool_choice=required).
+- Tool arguments validated with Pydantic; invalid output retried with error feedback (max 3).
+- Every escalation creates a ticket (query, reason; Gate 2 also stores summary and sources).
+- Eval: 41-case golden set, baseline 37/41 (see eval/REPORT.md).
 
-## Must NOT Do
-- No refunds/payment actions.
-- No modifying user data.
-- No multi-tenant support.
-- No conversation memory yet.
-- No frontend until deployment phase.
+## Planned
+- User document upload and per-user querying (data isolation to be designed with it)
+- Asynchronous ingestion and LLM calls with Celery
+- Redis caching
+- Hybrid search, reranking, conversation memory
+- Eval fixes: take sources_used from retrieved chunk metadata, tighten the answer/escalate rule in the tool prompt, escalate with a ticket when tool-call retries fail
 
-## Golden Queries
+## Must NOT do
+- No refunds, payment actions, or modifying user data.
+- The model never touches the DB or executes actions; the app validates tool arguments, then runs the action.
 
-### Answerable
-1. How do I reset my password?
-2. What happens if my payment fails?
-3. How are user roles handled?
-4. How are blog posts cached?
+## Success criteria
+- Answerable queries retrieve relevant chunks and get a grounded answer.
+- Unanswerable queries escalate to a ticket instead of being guessed.
+- Sources reported with an answer match the retrieved chunks.
+- Re-ingestion creates no duplicate chunks.
+- Golden-set results are re-run after any change to prompts, retrieval, threshold, or tool schemas.
 
-### Unanswerable / Refusal
-5. What is your refund policy?
-6. How do I delete my account?
-
-### Answerable (negative/non-existence)
-7. Which subscription plans are available?
-   
-
-## Success Criteria
-- Answerable queries retrieve relevant chunks.
-- Answers are grounded only in retrieved context.
-- Retrieved chunks contain correct source metadata.
-- Unanswerable queries are refused rather than hallucinated.
-- Re-ingestion does not create duplicate chunks.
+## Golden queries
+See eval/golden_set.json (41 cases).

@@ -256,7 +256,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 - **Non-English queries** score lower against the English-only corpus.
 - If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
 - Gate 1 tickets do not store retrieved sources.
-- No conversation memory, reranking, hybrid search, or streaming YET.
+- Not built yet: user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
 
 ---
 
