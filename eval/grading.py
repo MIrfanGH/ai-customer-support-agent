@@ -56,7 +56,12 @@ def grade(q: dict, outcome: str, gate: str | None, text: str | None,
         got = {norm_source(c) for c in cited}
         if want and not (want & got):
             return BAD_CITATION, f"cited={sorted(got)} want_any={sorted(want)}"
+        
+        need_all = set(q.get("sources_all", [])) 
+        if need_all and not need_all <= got:
+            return BAD_CITATION, f"cited={sorted(got)} missing_all={sorted(need_all - got)}"
         return PASS, ""
+    
     # expect escalate
     if q["expect"] == "escalate":
         if outcome == "answer":
@@ -65,3 +70,4 @@ def grade(q: dict, outcome: str, gate: str | None, text: str | None,
         if forbidden:
             return WRONG_CONTENT, f"forbidden={forbidden}"
         return PASS, ""
+ 
