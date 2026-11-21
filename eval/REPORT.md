@@ -35,7 +35,7 @@ Saved in `results/baseline.json` (2026-10-18).
 | Run | Change | Pass | Failing |
 |---|---|---|---|
 | baseline | none | 37/41 | P05, N01, N04, U07 |
-| R0 | grader now checks `sources_all` (commit 0617408) | 37/41 | P05, M01, N01, U07 |
+| R0 | grader now checks `sources_all` (commit 0617408) | 37/41, then 36/41 on a re-run (N04 flaky) | P05, M01, N01, U07 (+ N04 on the re-run) |
 | R1 (3 runs) | `sources_used` built from cited chunk numbers (commit 32f49c1) | 38/41 every run | P05, N01, U07 |
 
 - **R0:** M01 always cited only ai_summaries, and the old grader let it pass. With `sources_all` checked it fails, so the real baseline was one case worse than 37. N04 passed in R0, but only by luck: on a second run with no code change it failed again (see `DEBUG_LOG.md`).
@@ -61,7 +61,7 @@ I'm not lowering the threshold.
 - The DB content matches the source files (55 chunks, no leftovers), so the baseline scores are valid.
 
 ## Still open
-- Debug-script scores differ from the run for P05 (0.310 vs 0.349), U07 (0.684 vs 0.700) and N04 (0.408 vs 0.397). N01 and A02 match exactly. I haven't found the cause yet.
+- ~~Debug-script scores differ from the run for P05 (0.310 vs 0.349), U07 (0.684 vs 0.700) and N04 (0.408 vs 0.397).~~ Explained: in the debug runs I typed the queries wrapped in quotes. With the quotes added, retrieval gives exactly 0.310, 0.684 and 0.408. The eval passes the raw query, so its scores are the right ones, and no code change was needed.
 
 ## After deploy
 - Chunks split mid-sentence and leave headings orphaned, so heading-aware chunking is worth trying.
