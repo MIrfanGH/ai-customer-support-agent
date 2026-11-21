@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.llm.llm_utils import call_llm_with_tools
 from app.retrieval.context import build_context
 from app.retrieval.vector_store import VectorStore
@@ -9,6 +11,11 @@ from app.llm.schemas import AskResponse
 from app.llm.tools import TOOLS
 from app.llm.messages import ESCALATION_MESSAGE, LOW_RETRIEVAL_MESSAGE, ANSWER_QUERY_MESSAGE
 
+
+def chunks_to_sources(used_chunks: list[int], chunks: list[dict]) -> list[str]:
+    """Map the LLM's [n] chunk numbers to deduplicated source names (order kept, out-of-range dropped)."""
+    return list(dict.fromkeys(
+        Path(chunks[i - 1]["source"]).stem for i in used_chunks if 1 <= i <= len(chunks)))
 
 
 def answer_or_escalate(db, query:str, top_k:int=5) -> AskResponse:
@@ -73,7 +80,7 @@ def answer_or_escalate(db, query:str, top_k:int=5) -> AskResponse:
         escalated=False,
         top_score=round(top_score, 3),
         answer=args.answer,
-        sources_used=args.sources_used,
+        sources_used=chunks_to_sources(args.used_chunks, chunks),
         message=ANSWER_QUERY_MESSAGE
     )
 

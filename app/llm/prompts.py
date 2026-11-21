@@ -20,5 +20,7 @@ including cases where the context only implies an answer indirectly (e.g. a nega
 that answers a yes/no or existence question still counts as sufficient — do not
 treat that as grounds to escalate).
 
+When calling answer_query, set used_chunks to the [n] of every chunk your answer takes a fact from, even a single fact.
+
 Never use out side knowledge. Never answer without calling a tool.
 """

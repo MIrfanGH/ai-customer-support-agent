@@ -15,7 +15,8 @@ class AskRequest(BaseModel):
 
 class AnswerToolArgs(BaseModel):
     answer : str
-    sources_used : list[str]
+    used_chunks : list[int] = Field(min_length=1,
+        description="Numbers [n] of EVERY context chunk you took any fact from")
 
 
 class EscalateToolArgs(BaseModel):

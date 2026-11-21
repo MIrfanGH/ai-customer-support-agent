@@ -1,4 +1,3 @@
-from pathlib import Path
 import tiktoken
 
 
@@ -18,17 +17,14 @@ def build_context(chunks: list[dict], max_tokens=1000) -> str:
     pieces = []
     current_c_token = 0
 
-
     for chunk in chunks:
 
-        label = f"[Source: {Path(chunk["source"]).name} ]"
-        labeled_chunk = f"lable: {label}\n {chunk["content"]}"
-
+        # R01 fix 
+        labeled_chunk = f"[{len(pieces) + 1}]\n{chunk['content']}"  # [n] maps to chunks[n-1]; source names are hidden from the LLM
+        
         chunk_length = len(ENCODING.encode(labeled_chunk))
-
         if current_c_token + chunk_length >= max_tokens:
             break
-
         pieces.append(labeled_chunk)
         current_c_token += chunk_length
 
