@@ -13,7 +13,7 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - Gate 2: LLM must call answer_query or escalate_to_human (tool_choice=required).
 - Tool arguments validated with Pydantic; invalid output retried with error feedback (max 3).
 - Every escalation creates a ticket (query, reason; Gate 2 also stores summary and sources).
-- Eval: 41-case golden set, baseline 37/41 (see eval/REPORT.md).
+- Eval: 41-case golden set, baseline 37/41, now 40/41 (see eval/REPORT.md).
 
 ## Planned
 - User document upload and per-user querying (data isolation to be designed with it)

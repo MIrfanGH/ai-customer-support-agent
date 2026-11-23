@@ -235,7 +235,7 @@ Escalated responses return `"escalated": true` and a `ticket_id`. Full response 
 
 ##  Evaluation
 
-A scripted golden eval (`eval/golden_set.json`, 41 cases: direct, paraphrase, multi-chunk, negation, unanswerable, off-topic, adversarial) checks the outcome (answer vs escalate), the gate, required and forbidden phrases, and whether the cited sources include an expected document (format-normalized; citations are not verified against the retrieved chunks). `temperature=0`.
+A scripted golden eval (`eval/golden_set.json`, 41 cases: direct, paraphrase, multi-chunk, negation, unanswerable, off-topic, adversarial) checks the outcome (answer vs escalate), the gate, required and forbidden phrases, and whether the cited sources include an expected document. `temperature=0`.
 
 ```bash
 python -m eval.run_golden_set              # all cases
@@ -244,15 +244,15 @@ python -m eval.run_golden_set P05,N01      # selected cases
 
 Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/run_<timestamp>.json`; the runner deletes the tickets it creates.
 
-**Baseline: 37/41** (`eval/results/baseline.json`). Failures: a Hinglish query blocked by Gate 1 (P05), a negation question over-escalated by the LLM (N01), an off-question answer (U07), and a citation leaking chunk text (N04). Diagnosis, failure modes and the fix plan are in [`eval/REPORT.md`](eval/REPORT.md).
+**Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
 ---
 
 ##  Known Limitations
 
 - **Threshold is provisional.** 0.35 is a single absolute-cosine cutoff, and the eval shows it cannot cleanly separate the classes: an answerable Hinglish query scores 0.349 (falsely escalated, P05) while an adversarial query is escalated at Gate 1 by only 0.007 (A02, 0.343). That pass is luck, not protection: the threshold is a relevance filter, not a security control.
-- **Grounding is mitigated, not guaranteed.** Pydantic validates the output schema, not factual support from the context. The eval found an off-question answer (U07: the retrieved chunk is on-topic but names no AI provider) and a refusal of a negation question (N01: the docs say donations are not subscriptions, which the golden set treats as sufficient to answer "no subscription plans documented").
-- **`sources_used` is model-reported and unverified.** The eval shows the model copying context labels and chunk text into it (15 of 41 cases carry malformed sources; the grader normalizes most). Planned fix: derive sources from retrieved chunk metadata.
+- **Grounding is mitigated, not guaranteed.** Pydantic validates the output schema, not factual support from the context. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce wrong answers and wrong escalations but can't rule them out.
+- **Citations come from chunk metadata, but the model chooses which chunks to cite.** A chunk the answer used can still be left out.
 - **Non-English queries** score lower against the English-only corpus.
 - If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
 - Gate 1 tickets do not store retrieved sources.

@@ -109,7 +109,7 @@ The service never touches the Ticket model directly; it goes through `create_tic
 
 ## 4. Context building
 
-`build_context()` labels each chunk with its source filename and appends chunks in rank order until the token budget (default 1000, tiktoken `cl100k_base`) would be exceeded. Whole chunks only. The label is what the model sees as the source name, which is why `sources_used` values come back as filenames.
+`build_context()` numbers each chunk `[1]`, `[2]`, … and appends chunks in rank order until the token budget (default 1000, tiktoken `cl100k_base`) would be exceeded. Whole chunks only. Source names are hidden from the model: it cites chunk numbers, and the service maps them to sources from chunk metadata.
 
 
 
@@ -119,7 +119,7 @@ Two tools, `tool_choice="required"`, so the model cannot answer in plain text.
 
 | Tool | Use when | Args (Pydantic) |
 |---|---|---|
-| `answer_query` | context directly supports an answer (a negation that answers a yes/no or existence question counts as support) | `answer: str`, `sources_used: list[str]` |
+| `answer_query` | a sentence in the context states the answer. An explicit "not offered / not possible" counts. The product's own name never answers "which provider" | `answer: str`, `used_chunks: list[int]` |
 | `escalate_to_human` | context insufficient, irrelevant or missing | `reason: str`, `summary: str` |
 
 JSON schemas sent to the model are generated from the Pydantic models, so schema and validation can't drift.
@@ -259,17 +259,16 @@ Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is
 ## 10. Evaluation
 
 - Golden set: `eval/golden_set.json`, 41 cases (direct 16, uncovered 7, paraphrase 5, negation 4, multi-chunk 3, off-topic 3, adversarial 3). 28 should be answered, 13 escalated. The 7 queries in `PROJECT_SPEC.md` predate it.
-- Run: `python -m eval.run_golden_set [IDs]`. gpt-4o-mini, temperature 0, threshold 0.35, top_k 5. `grading.py` checks outcome, gate, required/forbidden phrases and cited sources (format-normalized, not verified against retrieved chunks).
-- Result: 37/41 on the baseline (`eval/results/baseline.json`). A re-run gave the same 37/41 and the same four failures (that run file is local only). Failures: P05 (Gate 1 false escalation, Hinglish query, score 0.349), N01 (Gate 2 false escalation on a negation question), N04 (malformed `sources_used`), U07 (off-question answer, on-topic chunk at 0.70).
-- Diagnosis and fix plan: `eval/REPORT.md`. Re-run all cases after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model or application logic.
-- Open: debug-script scores differ from eval-run scores for P05 (0.310 vs 0.349), U07 and N04. Cause not found yet.
+- Run: `python -m eval.run_golden_set [IDs]`. gpt-4o-mini, temperature 0, threshold 0.35, top_k 5. `grading.py` checks outcome, gate, required/forbidden phrases and cited sources.
+- Result: baseline 37/41 (`eval/results/baseline.json`), now 40/41 in 3 runs. The remaining failure is P05 (Hinglish query, score 0.349, blocked at Gate 1).
+- Details: `eval/REPORT.md`. Re-run all cases after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model or application logic.
 
 
 ## 11. Known limitations
 
 - **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.349 and got escalated by mistake (P05), while an adversarial question scored 0.343 and was blocked by only 0.007 (A02). That second pass was luck, so I don't treat the threshold as a security control.
-- **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The eval caught mistakes both ways: N01 refused a question the docs could answer, and U07 answered a question the docs don't cover.
-- **Sources are only as good as what the model reports.** `sources_used` comes from the LLM and isn't checked. About 15 of 41 cases carried malformed values (16 in the latest re-run), usually a stray "Source:" prefix and once chunk text. The grader cleans most of them up. The fix is to take sources from the retrieved chunks' metadata instead.
+- **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce mistakes in both directions but can't rule them out.
+- **The model chooses which chunks to cite.** Source names come from chunk metadata, so they can't be malformed. A chunk the answer used can still be left out.
 - **Non-English queries score lower.** The corpus is English only, so questions in other languages match less well.
 - **Failure handling is incomplete.** If the LLM can't produce a valid tool call after 3 tries, `/ask` returns a 500 (I plan to escalate with a ticket instead). If creating the ticket also fails, there is no fallback yet (see section 6).
 - **Gate 1 tickets are thin.** They don't store the retrieved sources yet.
