@@ -247,20 +247,18 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 
 **Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
-**Tests.** `python -m pytest` runs 33 offline tests in about 2s: **32 pass, 1 xfail** (the chunker bug below). Unit tests cover the grader and chunker; integration tests run the real pipeline and `/ask` route with OpenAI, the DB and retrieval faked. No API key or DB needed.
+**Tests.** `python -m pytest` runs 33 offline tests in about 2s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline and `/ask` route with OpenAI, the DB and retrieval faked. No API key or DB needed.
 
 ---
 
 ##  Known Limitations
 
-- **Threshold is provisional.** 0.35 is a single absolute-cosine cutoff, and the eval shows it cannot cleanly separate the classes: an answerable Hinglish query scores 0.349 (falsely escalated, P05) while an adversarial query is escalated at Gate 1 by only 0.007 (A02, 0.343). That pass is luck, not protection: the threshold is a relevance filter, not a security control.
+- **Threshold is provisional.** 0.35 is a single absolute-cosine cutoff, and the eval shows it cannot separate the classes: an answerable Hinglish query (P05, falsely escalated) scores 0.342, now *below* an adversarial query (A02, 0.343), so no single cutoff can pass P05 and block A02. A02's Gate 1 escalation is luck, not protection: the threshold is a relevance filter, not a security control.
 - **Grounding is mitigated, not guaranteed.** Pydantic validates the output schema, not factual support from the context. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce wrong answers and wrong escalations but can't rule them out.
 - **Citations come from chunk metadata, but the model chooses which chunks to cite.** A chunk the answer used can still be left out.
 - **Non-English queries** score lower against the English-only corpus.
 - If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
-- Gate 1 tickets do not store retrieved sources.
-- The chunker can exceed `chunk_size` by 1 token (overlap + the added `'\n'`): one 51-token chunk in `accounts_and_login`. Recorded as an xfail in `tests/test_chunker.py`; fix pending.
-- Not built yet: user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
+- Gate 1 tickets do not store retrieved sources.- Not built yet: user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
 
 ---
 
