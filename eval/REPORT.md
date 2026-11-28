@@ -65,7 +65,7 @@ Saved in `results/baseline.json` (2026-10-18).
 - A pytest size check (`tests/test_chunker.py`) found one 51-token chunk against the 50 limit. A 40-token piece gained 1 token from the added `'\n'`, and the 10 carried overlap tokens were added without re-checking the size.
 - Fix: the carried overlap now shrinks to fit beside the next piece. Exactly 1 chunk changed (`accounts_and_login` #4 lost one overlap word). There are still 55 chunks, so no stale rows.
 - No status, outcome or gate changed. The scores that moved are the password-reset queries hitting that chunk: D01 went from 0.572 to 0.539, and P05 from 0.349 to 0.342. Others moved by 0.004 or less (embedding noise). D01 dropped a `troubleshooting` citation and D15 gained one; both still pass.
-- P05 (0.342) now scores **below** A02 (0.343), so no single cutoff can pass P05 and still block A02. That's from one run.
+- P05 (0.342) now scores **below** A02 (0.343), so no single cutoff can pass P05 and still block A02. That's from one run. A02's chunks were unchanged, and part of P05's 0.007 drop may be noise (unchanged cases moved by up to 0.004).
 - Results: `results/R3.json`.
 
 ## What I found
