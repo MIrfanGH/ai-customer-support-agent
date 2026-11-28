@@ -154,6 +154,7 @@ ai-customer-support-agent/
 ├── data/documents/          source markdown
 ├── scripts/                 init_db, threshold_score, debug_pipeline
 ├── eval/                    golden_set.json, grading.py, run_golden_set.py, results/baseline.json, REPORT.md
+├── tests/                   pytest: grading, service, api, chunker (offline, mocked LLM)
 ├── docs/                    architecture.md, decisions.md
 ├── PROJECT_SPEC.md
 └── COSTS.md
@@ -246,6 +247,8 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 
 **Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
+**Tests.** `python -m pytest` runs 33 offline tests in about 2s: **32 pass, 1 xfail** (the chunker bug below). Unit tests cover the grader and chunker; integration tests run the real pipeline and `/ask` route with OpenAI, the DB and retrieval faked. No API key or DB needed.
+
 ---
 
 ##  Known Limitations
@@ -256,6 +259,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 - **Non-English queries** score lower against the English-only corpus.
 - If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
 - Gate 1 tickets do not store retrieved sources.
+- The chunker can exceed `chunk_size` by 1 token (overlap + the added `'\n'`): one 51-token chunk in `accounts_and_login`. Recorded as an xfail in `tests/test_chunker.py`; fix pending.
 - Not built yet: user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
 
 ---

@@ -1,0 +1,126 @@
+"""
+Shared test setup for the whole suite (pytest loads this file automatically).
+
+Goal: run the REAL app code (gates, citation mapping, API) with its settings
+and three outside dependencies replaced by fakes, so tests are fast, free, and
+need no Postgres, no OpenAI key, and no network.
+
+Faked here:
+  1. Settings  -> env vars pointing at a dead DB (localhost:1) and a fake key,
+                  so a stray real call errors instead of passing.
+  2. OpenAI    -> FakeLLM: returns scripted replies, records what was sent.
+  3. Postgres  -> FakeSession: stores added objects (tickets) in a list.
+  4. Retrieval -> `retrieval` fixture makes VectorStore.search return given chunks.
+
+Tests ask for fakes by parameter name (db, llm, retrieval, chunks);
+pytest builds a fresh one per test, so no state leaks between tests.
+"""
+
+import os
+
+# Must run before any `app` import: app/config.py reads settings at import time.
+# Real environment variables override .env, so these win over your local .env.
+os.environ["DATABASE_URL"] = "postgresql://test:test@localhost:1/test"
+os.environ["OPENAI_API_KEY"] = "test-key-not-real"
+os.environ["RETRIEVAL_THRESHOLD"] = "0.35"
+
+import json
+from types import SimpleNamespace as NS   # an object built from keyword args: NS(a=1).a == 1
+
+import pytest
+
+
+def fake_response(reply, call_id):
+    """Builds what the app reads: resp.choices[0].message.tool_calls[0].id / .function.name / .function.arguments"""
+    tool_calls = None
+    if reply is not None:                      # None = model called no tool
+        name, args = reply
+        if not isinstance(args, str):          # str = deliberately broken JSON
+            args = json.dumps(args)
+        tool_calls = [NS(id=call_id, function=NS(name=name, arguments=args))]
+    return NS(choices=[NS(message=NS(content=None, tool_calls=tool_calls))])
+
+
+class FakeLLM:
+    # FakeLLM mimics client.chat.completions.create(...).
+    # In:  scripted replies, e.g. ("answer_query", {...}), ("x", "{bad json"), None (no tool call)
+    # Out: an object shaped like a real OpenAI response.
+    # Records every request in .requests, so tests can assert what was sent and how often.
+    # No replies left -> IndexError, so an unexpected extra LLM call fails the test.
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.chat = NS(completions=NS(create=self.create))  # makes client.chat.completions.create(...) work
+
+    def create(self, **kwargs):
+        self.requests.append({**kwargs, "messages": list(kwargs["messages"])})  # copy: app mutates the list on retries
+        return fake_response(self.replies.pop(0), f"call_{len(self.requests)}")  # no replies left -> IndexError
+
+
+class FakeSession:
+    # FakeSession mimics the 4 SQLAlchemy calls create_ticket uses: add, commit, refresh, rollback.
+    # Tickets the app creates land in .added; refresh() fakes the DB-assigned id.
+
+    def __init__(self):
+        self.added = []
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    def commit(self):
+        pass
+
+    def refresh(self, obj):
+        obj.id = len(self.added)  # the real DB assigns the id; we fake 1, 2, 3...
+
+    def rollback(self):
+        pass
+
+
+@pytest.fixture
+def db():
+    """A fresh fake DB session for each test."""
+    return FakeSession()
+
+
+@pytest.fixture
+def llm(monkeypatch):
+    """Factory: `llm(reply, ...)` swaps the service's OpenAI client for a FakeLLM and returns it."""
+    def make(*replies):
+        fake = FakeLLM(replies)
+        monkeypatch.setattr("app.answering.service.client", fake)
+        return fake
+    return make
+
+
+@pytest.fixture
+def retrieval(monkeypatch):
+    """Factory: `retrieval(chunks)` makes VectorStore.search return `chunks` (no pgvector, no embedding call)."""
+    def set_results(results):
+        monkeypatch.setattr(
+            "app.answering.service.VectorStore.search",
+            lambda self, query, filters=None, top_k=5: results,
+        )
+    return set_results
+
+
+@pytest.fixture
+def chunks():
+    """Three chunks shaped like VectorStore.search output, best score first.
+
+    Chosen on purpose:
+      - ids 0, 4, 1 (not 0, 1, 2): citations use the chunk's POSITION in the
+        prompt ([1], [2], [3]), not its "id" (the chunk_index inside its file).
+        Out-of-order ids catch that mix-up.
+      - two chunks share accounts_and_login.md: tests that sources are de-duplicated.
+      - all scores > 0.35: passes Gate 1 by default; Gate 1 tests pass their own low scores.
+    """
+    
+    return [
+        {"id": 0, "content": "Use Forgot password on the login page.",
+         "source": "data/documents/accounts_and_login.md", "metadata": {}, "score": 0.62},
+        {"id": 4, "content": "Check spam or junk if the reset email is missing.",
+         "source": "data/documents/troubleshooting.md", "metadata": {}, "score": 0.55},
+        {"id": 1, "content": "The reset link is sent to the account email.",
+         "source": "data/documents/accounts_and_login.md", "metadata": {}, "score": 0.48},
+    ]
