@@ -101,7 +101,7 @@ The service never touches the Ticket model directly; it goes through `create_tic
 
 **Threshold derivation (0.35).** Picked from our own score table (`scripts/threshold_score.py`), not generic numbers: lowest in-scope query 0.369, highest out-of-scope query 0.328. The gap is 0.04 on a small query set, so treat 0.35 as provisional: it is sensitive to re-chunking, re-embedding and new queries. Re-derive it (`scripts/threshold_score.py`) after any change that moves similarity scores: chunking, embedding model, corpus, or retrieval/distance logic. Prompt changes don't affect the score. Validate on a larger labelled set that measures both false escalations and unanswerable questions that pass the gate.
 
-**Eval update.** The 41-case run shows answerable and unanswerable queries overlapping in the 0.34-0.37 band (P05 at 0.349, A02 at 0.343), so lowering the threshold to save one case would break another. See section 11.
+**Eval update.** The 41-case run shows answerable and unanswerable queries overlapping in the 0.34-0.37 band (after the R3 chunker fix, P05 at 0.342 is now below A02 at 0.343), so lowering the threshold to save one case would break another. See section 11.
 
 **Why two gates.** Gate 1 is a cheap deterministic early exit for very weak retrieval. Gate 2 handles the case where the score looks fine but the retrieved text still doesn't answer the question; only the model reading the context can judge that.
 
@@ -251,7 +251,7 @@ python -m app.ingestion.pipeline
 ```
 
 Needs `OPENAI_API_KEY` and a database initialised with `python -m scripts.init_db`, which runs `CREATE EXTENSION IF NOT EXISTS vector` before creating the tables (the extension must exist before the `vector` column is created).
-Settings used: recursive chunker, separators `["\n\n", "\n", ". ", ""]`, chunk_size=50, overlap=10.
+Settings used: recursive chunker, separators `["\n\n", "\n", ". ", ""]`, chunk_size=50, overlap=10. The carried overlap shrinks when needed, so no chunk exceeds chunk_size (`tests/test_chunker.py` checks this on the real corpus).
 
 Idempotent: upsert on `(source, chunk_index)`, so re-running doesn't duplicate rows.
 Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is a planned improvement.
@@ -260,13 +260,13 @@ Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is
 
 - Golden set: `eval/golden_set.json`, 41 cases (direct 16, uncovered 7, paraphrase 5, negation 4, multi-chunk 3, off-topic 3, adversarial 3). 28 should be answered, 13 escalated. The 7 queries in `PROJECT_SPEC.md` predate it.
 - Run: `python -m eval.run_golden_set [IDs]`. gpt-4o-mini, temperature 0, threshold 0.35, top_k 5. `grading.py` checks outcome, gate, required/forbidden phrases and cited sources.
-- Result: baseline 37/41 (`eval/results/baseline.json`), now 40/41 in 3 runs. The remaining failure is P05 (Hinglish query, score 0.349, blocked at Gate 1).
+- Result: baseline 37/41 (`eval/results/baseline.json`), 40/41 in R2 (3 runs) and R3 (after the chunker fix, `eval/results/R3.json`). The remaining failure is P05 (Hinglish query, score 0.342, blocked at Gate 1).
 - Details: `eval/REPORT.md`. Re-run all cases after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model or application logic.
 
 
 ## 11. Known limitations
 
-- **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.349 and got escalated by mistake (P05), while an adversarial question scored 0.343 and was blocked by only 0.007 (A02). That second pass was luck, so I don't treat the threshold as a security control.
+- **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.342 and got escalated by mistake (P05), while an adversarial question scored *higher*, 0.343, and was blocked by only 0.007 (A02). No single cutoff can pass the first and block the second. That second pass was luck, so I don't treat the threshold as a security control.
 - **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce mistakes in both directions but can't rule them out.
 - **The model chooses which chunks to cite.** Source names come from chunk metadata, so they can't be malformed. A chunk the answer used can still be left out.
 - **Non-English queries score lower.** The corpus is English only, so questions in other languages match less well.

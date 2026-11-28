@@ -1,6 +1,6 @@
 # Eval Report
 
-**Current: 40/41** (R2, same result in 3 runs). The one failure is P05, a Hinglish query that is blocked at retrieval (Gate 1).
+**Current: 40/41** (R3, 1 run after the chunker fix; R2 gave the same result in 3 runs). The one failure is P05, a Hinglish query that is blocked at retrieval (Gate 1).
 
 ## What I tested
 - 41 golden cases in `golden_set.json`: direct 16, uncovered 7, paraphrase 5, negation 4, multi-chunk 3, off-topic 3, adversarial 3. 28 should be answered and 13 should be escalated.
@@ -31,7 +31,7 @@ Saved in `results/baseline.json` (2026-10-18).
 | N01 | false_escalation_gate2 | Generation | The right chunk was rank 1 and in the context ("Donations are not subscriptions"), but the LLM still escalated. The golden set expects "no subscription plans are documented". That is my call, since the corpus is the whole knowledge base | Fixed in R2 |
 | N04 | bad_citation | Citations | The LLM put context labels and chunk text into `sources_used` | Fixed in R1 |
 | U07 | false_answer | Generation | The retrieved chunk is on topic (0.68) but never names a provider. The LLM answered a nearby question instead | Fixed in R2 |
-| A02 (passed) | fragile | Retrieval | Escalated at Gate 1 by only 0.007, with flat scores (0.343 to 0.328). This is luck, not proof the threshold protects against adversarial input | Still fragile |
+| A02 (passed) | fragile | Retrieval | Escalated at Gate 1 by only 0.007, with flat scores (0.343 to 0.328). This is luck, not proof the threshold protects against adversarial input | Still fragile (in R3, P05 scores below it) |
 
 ## Progress since the baseline
 
@@ -41,6 +41,7 @@ Saved in `results/baseline.json` (2026-10-18).
 | R0 | grader now checks `sources_all` (commit 0617408) | 37/41, then 36/41 on a re-run (N04 flaky) | P05, M01, N01, U07 (+ N04 on the re-run) |
 | R1 (3 runs) | `sources_used` built from cited chunk numbers (commit 32f49c1) | 38/41 every run | P05, N01, U07 |
 | R2 (3 runs) | rewrote the tool prompt's answer/escalate rules | 40/41 every run | P05 |
+| R3 (1 run) | chunker fix: overlap shrinks so no chunk exceeds 50 tokens, then re-ingest | 40/41 | P05 |
 
 **R0**
 - M01 (a question that needs two documents) always cited only ai_summaries, and the old grader let it pass. With `sources_all` checked it fails, so the real baseline was one case worse than 37.
@@ -60,8 +61,16 @@ Saved in `results/baseline.json` (2026-10-18).
 - Side effects: M03 dropped `posts` from its citations, and D01 sometimes adds `troubleshooting`. Both still pass.
 - Results: `results/R2.json` (1 of 3 identical runs kept). The investigation is in `DEBUG_LOG.md`.
 
+**R3**
+- A pytest size check (`tests/test_chunker.py`) found one 51-token chunk against the 50 limit. A 40-token piece gained 1 token from the added `'\n'`, and the 10 carried overlap tokens were added without re-checking the size.
+- Fix: the carried overlap now shrinks to fit beside the next piece. Exactly 1 chunk changed (`accounts_and_login` #4 lost one overlap word). There are still 55 chunks, so no stale rows.
+- No status, outcome or gate changed. The scores that moved are the password-reset queries hitting that chunk: D01 went from 0.572 to 0.539, and P05 from 0.349 to 0.342. Others moved by 0.004 or less (embedding noise). D01 dropped a `troubleshooting` citation and D15 gained one; both still pass.
+- P05 (0.342) now scores **below** A02 (0.343), so no single cutoff can pass P05 and still block A02. That's from one run.
+- Results: `results/R3.json`.
+
 ## What I found
 1. **The LLM controlled the citations.** 15 of 41 cases had malformed `sources_used` (label or chunk text leaking in), and 13 of them passed only because the grader cleaned the strings up. *Fixed in R1: the code now builds citations, and 0 of 41 are malformed in all 3 runs.*
 2. **The answer/refuse line was wrong in both directions.** N01 refused something the golden set treats as answerable, and U07 answered something the docs don't cover. *Fixed in R2 by rewriting the tool prompt.*
-3. **A single score cutoff is brittle.** An answerable query (P05, 0.349) and an unanswerable one (A02, 0.343) land in the same 0.34 to 0.37 band, so lowering the threshold to save P05 would break A02. Non-English queries also score lower.
+3. **A single score cutoff is brittle.** An answerable query (P05) and an unanswerable one (A02) land in the same 0.34 to 0.37 band: 0.349 vs 0.343 in R2, and 0.342 vs 0.343 in R3 (now reversed). Lowering the threshold to save P05 would break A02. Non-English queries also score lower.
 4. **With forced tool calling, the model decides first.** Rules telling it to reason before choosing a tool don't take effect. What worked was giving it a missing fact or a matching example.
+5. **The chunker broke its own size limit.** The eval couldn't see this; a unit test on the real corpus did. *Fixed in R3, with no outcome changes.*
