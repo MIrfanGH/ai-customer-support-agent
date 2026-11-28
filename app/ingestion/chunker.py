@@ -84,7 +84,8 @@ def chunk_merger(chunks, source, chunk_size, overlap, metadata=None):
 
         if buffer_tokens and len(buffer_tokens) + len(piece_tokens) > chunk_size: # means the current buffer is full and adding the next piece would exceed the chunk_size
             flush() # whatever is in the buffer at this point is a chunk(single or group of pieces), flush it to the merged list and start a new buffer with the current piece
-            buffer_tokens = buffer_tokens[-overlap:] if overlap > 0 else []  # carry back `overlap` tokens 
+            keep = min(overlap, chunk_size - len(piece_tokens))  # carry back overlap, shrunk so overlap + piece <= chunk_size
+            buffer_tokens = buffer_tokens[-keep:] if keep > 0 else []
         
         buffer_tokens += piece_tokens  # add the current piece to the buffer
     

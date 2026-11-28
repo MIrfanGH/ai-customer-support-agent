@@ -1,8 +1,6 @@
 """Unit test for the chunker's size guarantee, run on the real corpus."""
 from pathlib import Path
 
-import pytest
-
 from app.ingestion.chunker import ENCODING, recursive_chunker
 from app.ingestion.extractor import doc_extractor
 
@@ -11,10 +9,6 @@ SEPARATORS = ["\n\n", "\n", ". ", ""]   # same settings as app/ingestion/pipelin
 CHUNK_SIZE, OVERLAP = 50, 10
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Known off-by-one: a piece of chunk_size - overlap tokens gains 1 token from the added '\\n', "
-    "plus the carried overlap -> 51 > 50 (accounts_and_login). Remove this marker once fixed."
-))
 def test_no_chunk_exceeds_chunk_size():
     oversized = [
         (doc["source"], len(ENCODING.encode(chunk["text"])))
