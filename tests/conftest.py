@@ -31,7 +31,9 @@ import pytest
 
 
 def fake_response(reply, call_id):
-    """Builds what the app reads: resp.choices[0].message.tool_calls[0].id / .function.name / .function.arguments"""
+    """Builds what the app reads: resp.choices[0].message.content / .tool_calls[0].id / .function.name / .function.arguments"""
+    if isinstance(reply, str):                 # str = plain text reply, no tool call (the agent's final answer)
+        return NS(choices=[NS(message=NS(content=reply, tool_calls=None))])
     tool_calls = None
     if reply is not None:                      # None = model called no tool
         name, args = reply
@@ -43,7 +45,7 @@ def fake_response(reply, call_id):
 
 class FakeLLM:
     # FakeLLM mimics client.chat.completions.create(...).
-    # In:  scripted replies, e.g. ("answer_query", {...}), ("x", "{bad json"), None (no tool call)
+    # In:  scripted replies, e.g. ("answer_query", {...}), ("x", "{bad json"), None (no tool call), "text" (text reply)
     # Out: an object shaped like a real OpenAI response.
     # Records every request in .requests, so tests can assert what was sent and how often.
     # No replies left -> IndexError, so an unexpected extra LLM call fails the test.
@@ -85,10 +87,11 @@ def db():
 
 @pytest.fixture
 def llm(monkeypatch):
-    """Factory: `llm(reply, ...)` swaps the service's OpenAI client for a FakeLLM and returns it."""
+    """Factory: `llm(reply, ...)` swaps the service's and the agent's OpenAI client for a FakeLLM and returns it."""
     def make(*replies):
         fake = FakeLLM(replies)
         monkeypatch.setattr("app.answering.service.client", fake)
+        monkeypatch.setattr("app.agent.graph.client", fake)
         return fake
     return make
 
