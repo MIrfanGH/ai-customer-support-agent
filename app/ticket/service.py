@@ -18,3 +18,8 @@ def create_ticket(session, query: str, reason: str, summary: str = "", retrieved
     except Exception:
         session.rollback()
         raise
+
+
+def get_ticket(session, ticket_id: int) -> Ticket | None:
+    """Return the ticket with this id, or None if it does not exist."""
+    return session.get(Ticket, ticket_id)
