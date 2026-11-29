@@ -2,6 +2,8 @@ from app.db.session import get_db
 from fastapi import APIRouter, Depends
 from app.answering.service import answer_or_escalate
 from app.llm.schemas import AskResponse, AskRequest
+from app.agent.graph import run_agent
+from app.agent.schemas import AgentAskResponse
 
 
 router = APIRouter()
@@ -11,6 +13,12 @@ router = APIRouter()
 def ask_query(req: AskRequest, db=Depends(get_db)):
     """Answer a support question from the docs, or escalate it to a human ticket."""
     return answer_or_escalate(query=req.query, top_k=req.top_k, db=db)
+
+
+@router.post("/agent/ask", response_model=AgentAskResponse)
+def agent_ask(req: AskRequest, db=Depends(get_db)):
+    """Answer with the LangGraph agent (search docs, create or look up tickets), or escalate."""
+    return run_agent(db=db, query=req.query, top_k=req.top_k)
 
 
     

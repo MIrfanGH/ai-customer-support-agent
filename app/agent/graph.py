@@ -1,0 +1,130 @@
+"""
+LangGraph agent for POST /agent/ask: agent -> tools -> agent ... until a text reply,
+the step limit, or a tool failure (the last two escalate to a ticket).
+
+One step = one agent-node run = one LLM call. At most MAX_STEPS per request.
+"""
+
+import json
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from app.agent.schemas import AgentAskResponse
+from app.agent.tools import AGENT_TOOLS, make_tools
+from app.config import settings
+from app.llm.client import client
+from app.llm.messages import ESCALATION_MESSAGE
+from app.llm.prompts import AGENT_SYSTEM_PROMPT
+from app.ticket.service import create_ticket
+
+MAX_STEPS = 5
+
+
+class AgentState(TypedDict):
+    query: str               # original user query, used as Ticket.query
+    messages: list[dict]     # OpenAI-format history: system, user, assistant, tool
+    steps: int               # agent-node runs so far (= LLM calls)
+    sources: list[str]       # doc names returned by search_docs, deduplicated
+    ticket_id: int | None    # set by the create_ticket tool or the escalate node
+    error: str | None        # set by the tools node when a tool raises
+    answer: str | None       # final text reply; cleared by the escalate node
+
+
+def agent_node(state: AgentState) -> dict:
+    """Call the LLM once; store its reply as a plain dict and count the step."""
+    response = client.chat.completions.create(
+        model=settings.llm_model,
+        messages=state["messages"],
+        tools=AGENT_TOOLS,
+        temperature=0.0,
+    )
+    msg = response.choices[0].message
+    reply = {"role": "assistant", "content": msg.content}
+    if msg.tool_calls:
+        reply["tool_calls"] = [
+            {"id": c.id, "type": "function",
+             "function": {"name": c.function.name, "arguments": c.function.arguments}}
+            for c in msg.tool_calls
+        ]
+    return {
+        "messages": state["messages"] + [reply],
+        "steps": state["steps"] + 1,
+        "answer": None if msg.tool_calls else msg.content,
+    }
+
+
+def route_after_agent(state: AgentState) -> str:
+    if not state["messages"][-1].get("tool_calls"):
+        return END                  # final answer, kept even on the last step
+    if state["steps"] >= MAX_STEPS:
+        return "escalate"
+    return "tools"
+
+
+def route_after_tools(state: AgentState) -> str:
+    return "escalate" if state["error"] else "agent"
+
+
+def build_graph(db, top_k: int):
+    """Compile the graph with tools and ticket creation bound to this request's DB session."""
+    tools = make_tools(db, top_k)
+
+    def tools_node(state: AgentState) -> dict:
+        """Run every tool call from the last reply; any exception stops and records the error."""
+        messages, updates = list(state["messages"]), {}
+        for call in state["messages"][-1]["tool_calls"]:
+            name = call["function"]["name"]
+            try:
+                args = json.loads(call["function"]["arguments"])
+                content, update = tools[name](args, {**state, **updates})
+            except Exception as e:
+                return {"error": f"{name}: {e}", **updates}
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+            updates.update(update)
+        return {"messages": messages, **updates}
+
+    def escalate_node(state: AgentState) -> dict:
+        """Create a ticket for a step-limit or tool-failure stop, unless one already exists."""
+        if state["ticket_id"] is not None:
+            return {"answer": None}
+        reason = (f"agent tool failure: {state['error']}" if state["error"]
+                  else f"agent step limit reached ({MAX_STEPS})")
+        ticket = create_ticket(db, query=state["query"], reason=reason,
+                               retrieved_sources=state["sources"])
+        return {"ticket_id": ticket.id, "answer": None}
+
+    graph = StateGraph(AgentState)
+    graph.add_node("agent", agent_node)
+    graph.add_node("tools", tools_node)
+    graph.add_node("escalate", escalate_node)
+    graph.add_edge(START, "agent")
+    graph.add_conditional_edges("agent", route_after_agent, ["tools", "escalate", END])
+    graph.add_conditional_edges("tools", route_after_tools, ["agent", "escalate"])
+    graph.add_edge("escalate", END)
+    return graph.compile()
+
+
+def run_agent(db, query: str, top_k: int = 5) -> AgentAskResponse:
+    """HTTP-free entry point: run the graph for one query and map the final state to the response."""
+    state = build_graph(db, top_k).invoke({
+        "query": query,
+        "messages": [
+            {"role": "system", "content": AGENT_SYSTEM_PROMPT},
+            {"role": "user", "content": query},
+        ],
+        "steps": 0,
+        "sources": [],
+        "ticket_id": None,
+        "error": None,
+        "answer": None,
+    })
+    ticket_id = state["ticket_id"]
+    return AgentAskResponse(
+        escalated=ticket_id is not None,
+        answer=state["answer"],
+        sources=state["sources"],
+        ticket_id=ticket_id,
+        steps=state["steps"],
+        message=ESCALATION_MESSAGE.format(ticket_id=ticket_id) if ticket_id is not None else None,
+    )
