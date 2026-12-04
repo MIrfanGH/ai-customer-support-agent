@@ -1,0 +1,520 @@
+{
+  "timestamp": "2026-12-04T16:40:05",
+  "embedding_model": "text-embedding-3-small",
+  "top_k": 5,
+  "chunks_in_db": 55,
+  "metrics": {
+    "all": {
+      "n": 28,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr@5": 1.0
+    },
+    "single_doc": {
+      "n": 12,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "mrr@5": 1.0
+    }
+  },
+  "rows": [
+    {
+      "id": "D01",
+      "cat": "direct",
+      "query": "How do I reset my password?",
+      "relevant": [
+        "accounts_and_login",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "accounts_and_login",
+        "accounts_and_login",
+        "troubleshooting",
+        "troubleshooting",
+        "accounts_and_login"
+      ],
+      "rank": 1,
+      "top_score": 0.539
+    },
+    {
+      "id": "D02",
+      "cat": "direct",
+      "query": "What should I do if the password reset email doesn't arrive?",
+      "relevant": [
+        "accounts_and_login",
+        "troubleshooting",
+        "email_notifications"
+      ],
+      "retrieved": [
+        "email_notifications",
+        "troubleshooting",
+        "accounts_and_login",
+        "accounts_and_login",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.679
+    },
+    {
+      "id": "D03",
+      "cat": "direct",
+      "query": "How many AI summary requests can I make per minute?",
+      "relevant": [
+        "ai_summaries",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries",
+        "troubleshooting",
+        "ai_summaries"
+      ],
+      "rank": 1,
+      "top_score": 0.643
+    },
+    {
+      "id": "D04",
+      "cat": "direct",
+      "query": "Which test card can I use to make a donation?",
+      "relevant": [
+        "donations"
+      ],
+      "retrieved": [
+        "donations",
+        "donations",
+        "troubleshooting",
+        "donations",
+        "donations"
+      ],
+      "rank": 1,
+      "top_score": 0.54
+    },
+    {
+      "id": "D05",
+      "cat": "direct",
+      "query": "How many posts show up on each page of the home feed?",
+      "relevant": [
+        "posts"
+      ],
+      "retrieved": [
+        "posts",
+        "posts",
+        "posts",
+        "ai_summaries",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.68
+    },
+    {
+      "id": "D06",
+      "cat": "direct",
+      "query": "What role does a newly registered account get?",
+      "relevant": [
+        "accounts_and_login",
+        "roles"
+      ],
+      "retrieved": [
+        "accounts_and_login",
+        "accounts_and_login",
+        "email_notifications",
+        "roles",
+        "accounts_and_login"
+      ],
+      "rank": 1,
+      "top_score": 0.529
+    },
+    {
+      "id": "D07",
+      "cat": "direct",
+      "query": "Who is allowed to create blog posts?",
+      "relevant": [
+        "posts",
+        "roles",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "roles",
+        "roles",
+        "posts",
+        "roles",
+        "posts"
+      ],
+      "rank": 1,
+      "top_score": 0.654
+    },
+    {
+      "id": "D08",
+      "cat": "direct",
+      "query": "Can an Author edit another Author's post?",
+      "relevant": [
+        "roles",
+        "posts"
+      ],
+      "retrieved": [
+        "roles",
+        "roles",
+        "posts",
+        "roles",
+        "posts"
+      ],
+      "rank": 1,
+      "top_score": 0.614
+    },
+    {
+      "id": "D09",
+      "cat": "direct",
+      "query": "What happens to the cached pages after I edit a post?",
+      "relevant": [
+        "posts"
+      ],
+      "retrieved": [
+        "posts",
+        "posts",
+        "ai_summaries",
+        "ai_summaries",
+        "accounts_and_login"
+      ],
+      "rank": 1,
+      "top_score": 0.552
+    },
+    {
+      "id": "D10",
+      "cat": "direct",
+      "query": "How does the system know when an AI summary needs to be regenerated?",
+      "relevant": [
+        "ai_summaries"
+      ],
+      "retrieved": [
+        "ai_summaries",
+        "troubleshooting",
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries"
+      ],
+      "rank": 1,
+      "top_score": 0.616
+    },
+    {
+      "id": "D11",
+      "cat": "direct",
+      "query": "What happens if AI summary generation fails?",
+      "relevant": [
+        "ai_summaries"
+      ],
+      "retrieved": [
+        "ai_summaries",
+        "troubleshooting",
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries"
+      ],
+      "rank": 1,
+      "top_score": 0.595
+    },
+    {
+      "id": "D12",
+      "cat": "direct",
+      "query": "My donation has been pending for a long time. What should I do?",
+      "relevant": [
+        "donations",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "donations",
+        "troubleshooting",
+        "troubleshooting",
+        "donations",
+        "email_notifications"
+      ],
+      "rank": 1,
+      "top_score": 0.601
+    },
+    {
+      "id": "D13",
+      "cat": "direct",
+      "query": "When I click Summarize, does it change the original blog post?",
+      "relevant": [
+        "ai_summaries"
+      ],
+      "retrieved": [
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries",
+        "ai_summaries"
+      ],
+      "rank": 1,
+      "top_score": 0.552
+    },
+    {
+      "id": "D14",
+      "cat": "direct",
+      "query": "How are user roles handled?",
+      "relevant": [
+        "roles"
+      ],
+      "retrieved": [
+        "roles",
+        "posts",
+        "accounts_and_login",
+        "posts",
+        "roles"
+      ],
+      "rank": 1,
+      "top_score": 0.511
+    },
+    {
+      "id": "D15",
+      "cat": "direct",
+      "query": "What happens if my payment fails?",
+      "relevant": [
+        "donations",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "donations",
+        "donations",
+        "donations",
+        "donations",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.56
+    },
+    {
+      "id": "P01",
+      "cat": "paraphrase",
+      "query": "I forgot my login credentials, how do I get back into my account?",
+      "relevant": [
+        "accounts_and_login",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "accounts_and_login",
+        "troubleshooting",
+        "accounts_and_login",
+        "troubleshooting",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.5
+    },
+    {
+      "id": "P02",
+      "cat": "paraphrase",
+      "query": "Why can't I publish an article on the site?",
+      "relevant": [
+        "posts",
+        "roles",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "troubleshooting",
+        "roles",
+        "troubleshooting",
+        "roles",
+        "roles"
+      ],
+      "rank": 1,
+      "top_score": 0.492
+    },
+    {
+      "id": "P03",
+      "cat": "paraphrase",
+      "query": "the summarize button isn't doing anything",
+      "relevant": [
+        "ai_summaries",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "troubleshooting",
+        "ai_summaries",
+        "troubleshooting",
+        "ai_summaries",
+        "ai_summaries"
+      ],
+      "rank": 1,
+      "top_score": 0.462
+    },
+    {
+      "id": "P04",
+      "cat": "paraphrase",
+      "query": "I donated but never got a thank you email",
+      "relevant": [
+        "donations",
+        "email_notifications"
+      ],
+      "retrieved": [
+        "donations",
+        "donations",
+        "troubleshooting",
+        "email_notifications",
+        "donations"
+      ],
+      "rank": 1,
+      "top_score": 0.571
+    },
+    {
+      "id": "P05",
+      "cat": "paraphrase",
+      "query": "Mera password bhool gaya, ab kya karu?",
+      "relevant": [
+        "accounts_and_login",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "accounts_and_login",
+        "accounts_and_login",
+        "troubleshooting",
+        "accounts_and_login",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.342
+    },
+    {
+      "id": "M01",
+      "cat": "multi",
+      "query": "Can a Reader request AI summaries, and is there a limit?",
+      "relevant": [
+        "roles",
+        "ai_summaries"
+      ],
+      "retrieved": [
+        "ai_summaries",
+        "ai_summaries",
+        "troubleshooting",
+        "ai_summaries",
+        "roles"
+      ],
+      "rank": 1,
+      "top_score": 0.661
+    },
+    {
+      "id": "M02",
+      "cat": "multi",
+      "query": "Why can't I create a post and how do I fix it?",
+      "relevant": [
+        "posts",
+        "roles",
+        "troubleshooting"
+      ],
+      "retrieved": [
+        "troubleshooting",
+        "troubleshooting",
+        "posts",
+        "roles",
+        "posts"
+      ],
+      "rank": 1,
+      "top_score": 0.618
+    },
+    {
+      "id": "M03",
+      "cat": "multi",
+      "query": "Which emails will I get from the platform?",
+      "relevant": [
+        "email_notifications"
+      ],
+      "retrieved": [
+        "email_notifications",
+        "email_notifications",
+        "posts",
+        "email_notifications",
+        "donations"
+      ],
+      "rank": 1,
+      "top_score": 0.56
+    },
+    {
+      "id": "N01",
+      "cat": "negation",
+      "query": "Which subscription plans are available?",
+      "relevant": [
+        "donations"
+      ],
+      "retrieved": [
+        "donations",
+        "roles",
+        "accounts_and_login",
+        "roles",
+        "email_notifications"
+      ],
+      "rank": 1,
+      "top_score": 0.369
+    },
+    {
+      "id": "N02",
+      "cat": "negation",
+      "query": "Can a Reader create posts?",
+      "relevant": [
+        "roles",
+        "posts"
+      ],
+      "retrieved": [
+        "roles",
+        "posts",
+        "roles",
+        "posts",
+        "roles"
+      ],
+      "rank": 1,
+      "top_score": 0.619
+    },
+    {
+      "id": "N03",
+      "cat": "negation",
+      "query": "Is there a button in the app to request Author access?",
+      "relevant": [
+        "roles"
+      ],
+      "retrieved": [
+        "roles",
+        "roles",
+        "roles",
+        "troubleshooting",
+        "troubleshooting"
+      ],
+      "rank": 1,
+      "top_score": 0.623
+    },
+    {
+      "id": "N04",
+      "cat": "negation",
+      "query": "Does the app store my card details?",
+      "relevant": [
+        "donations"
+      ],
+      "retrieved": [
+        "donations",
+        "donations",
+        "donations",
+        "donations",
+        "donations"
+      ],
+      "rank": 1,
+      "top_score": 0.397
+    },
+    {
+      "id": "D16",
+      "cat": "direct",
+      "query": "How are blog posts cached?",
+      "relevant": [
+        "posts"
+      ],
+      "retrieved": [
+        "posts",
+        "ai_summaries",
+        "ai_summaries",
+        "posts",
+        "posts"
+      ],
+      "rank": 1,
+      "top_score": 0.55
+    }
+  ]
+}
