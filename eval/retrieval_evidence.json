@@ -1,0 +1,106 @@
+{
+  "D01": [
+    [{"doc": "accounts_and_login", "quote": "Password reset is available from the login page"},
+     {"doc": "troubleshooting", "quote": "password reset flow from the login page"}]
+  ],
+  "D02": [
+    [{"doc": "accounts_and_login", "quote": "Check the spam or junk folder"},
+     {"doc": "troubleshooting", "quote": "Check spam or junk folders"},
+     {"doc": "email_notifications", "quote": "Check spam or junk folders"}]
+  ],
+  "D03": [
+    [{"doc": "ai_summaries", "quote": "limited to 5 summary requests per 60 seconds"},
+     {"doc": "troubleshooting", "quote": "rate limit (5 requests per 60 seconds)"}]
+  ],
+  "D04": [
+    [{"doc": "donations", "quote": "Use test card 4242 4242 4242 4242"}]
+  ],
+  "D05": [
+    [{"doc": "posts", "quote": "newest posts first, four posts per page"}]
+  ],
+  "D06": [
+    [{"doc": "accounts_and_login", "quote": "assigned the Reader role by default"},
+     {"doc": "roles", "quote": "Reader is the default role"}]
+  ],
+  "D07": [
+    [{"doc": "roles", "quote": "plus the ability to create posts"},
+     {"doc": "posts", "quote": "users with the Author role can create posts"},
+     {"doc": "troubleshooting", "quote": "users with the Author role can create posts"}]
+  ],
+  "D08": [
+    [{"doc": "roles", "quote": "cannot edit or delete another Author's post"},
+     {"doc": "posts", "quote": "edit or delete only posts they wrote themselves"}]
+  ],
+  "D09": [
+    [{"doc": "posts", "quote": "immediately invalidates the relevant cached pages"}]
+  ],
+  "D10": [
+    [{"doc": "ai_summaries", "quote": "detects this automatically (via a content hash)"}]
+  ],
+  "D11": [
+    [{"doc": "ai_summaries", "quote": "retries automatically with increasing delay between attempts"}]
+  ],
+  "D12": [
+    [{"doc": "donations", "quote": "contact support with the donation email"},
+     {"doc": "troubleshooting", "quote": "Contact support with your payment email"}]
+  ],
+  "D13": [
+    [{"doc": "ai_summaries", "quote": "The original post content is never modified"}]
+  ],
+  "D14": [
+    [{"doc": "roles", "quote": "three roles: Reader, Author, and Admin"}]
+  ],
+  "D15": [
+    [{"doc": "donations", "quote": "failed if the payment doesn't go through"}]
+  ],
+  "D16": [
+    [{"doc": "posts", "quote": "detail pages are cached for performance"}]
+  ],
+  "P01": [
+    [{"doc": "accounts_and_login", "quote": "should use the password reset flow"},
+     {"doc": "troubleshooting", "quote": "password reset flow from the login page"}]
+  ],
+  "P02": [
+    [{"doc": "roles", "quote": "plus the ability to create posts"},
+     {"doc": "posts", "quote": "users with the Author role can create posts"},
+     {"doc": "troubleshooting", "quote": "users with the Author role can create posts"}]
+  ],
+  "P03": [
+    [{"doc": "ai_summaries", "quote": "wait a moment and refresh"},
+     {"doc": "troubleshooting", "quote": "wait for background generation to finish"}]
+  ],
+  "P04": [
+    [{"doc": "donations", "quote": "If no email arrives, check spam"}]
+  ],
+  "P05": [
+    [{"doc": "accounts_and_login", "quote": "Password reset is available from the login page"},
+     {"doc": "troubleshooting", "quote": "password reset flow from the login page"}]
+  ],
+  "M01": [
+    [{"doc": "roles", "quote": "Request AI summaries for posts"}],
+    [{"doc": "ai_summaries", "quote": "limited to 5 summary requests per 60 seconds"}]
+  ],
+  "M02": [
+    [{"doc": "roles", "quote": "Readers cannot create, edit, or delete blog posts"},
+     {"doc": "posts", "quote": "their account is likely still set to Reader"},
+     {"doc": "troubleshooting", "quote": "your account is likely set to Reader"}],
+    [{"doc": "roles", "quote": "they should contact support to request Author access"},
+     {"doc": "troubleshooting", "quote": "Contact support to request Author access"}]
+  ],
+  "M03": [
+    [{"doc": "email_notifications", "quote": "Donation appreciation (after a successful donation)"}]
+  ],
+  "N01": [
+    [{"doc": "donations", "quote": "Donations are not subscriptions"}]
+  ],
+  "N02": [
+    [{"doc": "roles", "quote": "Readers cannot create, edit, or delete blog posts"},
+     {"doc": "posts", "quote": "their account is likely still set to Reader"}]
+  ],
+  "N03": [
+    [{"doc": "roles", "quote": "no in-app request or upgrade flow"}]
+  ],
+  "N04": [
+    [{"doc": "donations", "quote": "handled entirely by Stripe and are never stored"}]
+  ]
+}
