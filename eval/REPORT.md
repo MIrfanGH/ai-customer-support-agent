@@ -71,7 +71,7 @@ Saved in `results/baseline.json` (2026-10-18).
 ## Retrieval eval (hit@k, MRR)
 - `python -m eval.run_retrieval_eval` runs only `VectorStore.search` (no LLM, no threshold) on the 28 answerable cases, top_k=5.
 - A chunk is relevant if its document is in `sources_any`. Rank is the position of the first relevant chunk.
-- Baseline (2026-12-04, 55 chunks, 1 run), saved in `results/retrieval_baseline.json`:
+- Baseline (2026-12-04, 55 chunks, 1 run), saved in `results/retrieval_doc_level_baseline.json`:
 
 | Cases | n | hit@1 | hit@3 | hit@5 | MRR@5 | hit@1 by chance |
 |---|---|---|---|---|---|---|
@@ -82,10 +82,22 @@ Saved in `results/baseline.json` (2026-10-18).
 - P05 ranks a right doc first (top_score 0.342). Retrieval found it; Gate 1 blocked it.
 - M01 needs roles + ai_summaries, but roles first appears at rank 5. Scoring "any relevant doc" hides this.
 
+**Fact level** (2026-12-06, 55 chunks, 2 identical runs), saved in `results/retrieval_facts_level_baseline.json`:
+- `retrieval_evidence.json` labels each answerable case with 1–2 facts as short exact quotes (30 facts). A chunk counts only if it contains a quote, compared on words only.
+- recall@5 is the share of a case's facts found in the top 5, averaged over cases. Coverage is the share of facts whose quote sits whole in at least one chunk in the DB.
+
+| Cases | n | hit@1 | hit@3 | hit@5 | MRR@5 | recall@5 | coverage |
+|---|---|---|---|---|---|---|---|
+| all answerable | 28 | 0.679 | 0.893 | 0.964 | 0.796 | 0.964 | 1.0 |
+
+- 9 of 28 cases don't rank the answer chunk first: D01, M01, M03, N02 and N04 at 2nd, D11 at 3rd, D04 at 4th, D10 at 5th, and D16 not in the top 5. Document labels scored all of these 1.0.
+- All 5 chunks go to the LLM, so the answer reaches it for 27 of 28 cases. D16 ("How are blog posts cached?") is the gap: `posts` ranks first, but the chunk saying "detail pages are cached for performance" is not retrieved.
+- Coverage 1.0: today's chunker splits no labelled fact across two chunks.
+
 ## What I found
 1. **The LLM controlled the citations.** 15 of 41 cases had malformed `sources_used` (label or chunk text leaking in), and 13 of them passed only because the grader cleaned the strings up. *Fixed in R1: the code now builds citations, and 0 of 41 are malformed in all 3 runs.*
 2. **The answer/refuse line was wrong in both directions.** N01 refused something the golden set treats as answerable, and U07 answered something the docs don't cover. *Fixed in R2 by rewriting the tool prompt.*
 3. **A single score cutoff is brittle.** An answerable query (P05) and an unanswerable one (A02) land in the same 0.34 to 0.37 band: 0.349 vs 0.343 in R2, and 0.342 vs 0.343 in R3 (now reversed). Lowering the threshold to save P05 would break A02. Non-English queries also score lower.
 4. **With forced tool calling, the model decides first.** Rules telling it to reason before choosing a tool don't take effect. What worked was giving it a missing fact or a matching example.
 5. **The chunker broke its own size limit.** The eval couldn't see this; a unit test on the real corpus did. *Fixed in R3, with no outcome changes.*
-6. **Retrieval is not the bottleneck at document level.** Every answerable case ranks a right document first, P05 included, so its failure is the threshold (finding 3), not the ranking. These document-level metrics are at their ceiling, so they can't compare chunking strategies; that needs fact-level labels first.
+6. **Retrieval is not the bottleneck at document level.** Every answerable case ranks a right document first, P05 included, so its failure is the threshold (finding 3), not the ranking. These document-level metrics are at their ceiling, so they can't compare chunking strategies; that needs fact-level labels first. *Fact-level labels do separate them: the answer chunk is 1st for 19 of 28 cases and in the top 5 for 27 (D16 misses).*
