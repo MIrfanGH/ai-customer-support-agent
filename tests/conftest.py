@@ -25,6 +25,7 @@ os.environ["OPENAI_API_KEY"] = "test-key-not-real"
 os.environ["RETRIEVAL_THRESHOLD"] = "0.35"
 
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace as NS   # an object built from keyword args: NS(a=1).a == 1
 
 import pytest
@@ -60,8 +61,8 @@ class FakeLLM:
 
 
 class FakeSession:
-    # FakeSession mimics the 4 SQLAlchemy calls create_ticket uses: add, commit, refresh, rollback.
-    # Tickets the app creates land in .added; refresh() fakes the DB-assigned id.
+    # FakeSession mimics the SQLAlchemy calls the ticket service uses: add, commit, refresh, rollback, get.
+    # Tickets the app creates land in .added; refresh() fakes the DB-assigned id and created_at.
 
     def __init__(self):
         self.added = []
@@ -74,9 +75,14 @@ class FakeSession:
 
     def refresh(self, obj):
         obj.id = len(self.added)  # the real DB assigns the id; we fake 1, 2, 3...
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)  # and the server-default timestamp
 
     def rollback(self):
         pass
+
+    def get(self, model, obj_id):
+        """session.get(Model, id): the stored object of that type and id, or None."""
+        return next((o for o in self.added if isinstance(o, model) and o.id == obj_id), None)
 
 
 @pytest.fixture
