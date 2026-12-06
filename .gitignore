@@ -8,3 +8,4 @@ __pycache__/
 SELF_UNDERSTANDING.md
 eval/results/run_*.json
 *.zip
+FEATURE_STORIES.md
