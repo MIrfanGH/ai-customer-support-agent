@@ -6,6 +6,7 @@ One step = one agent-node run = one LLM call. At most MAX_STEPS per request.
 """
 
 import json
+import logging
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -19,6 +20,7 @@ from app.llm.prompts import AGENT_SYSTEM_PROMPT
 from app.ticket.service import create_ticket
 
 MAX_STEPS = 5
+logger = logging.getLogger(__name__)  # "app.agent.graph"
 
 
 class AgentState(TypedDict):
@@ -75,6 +77,7 @@ def build_graph(db, top_k: int):
         messages, updates = list(state["messages"]), {}
         for call in state["messages"][-1]["tool_calls"]:
             name = call["function"]["name"]
+            logger.info("step %d tool call: %s %s", state["steps"], name, call["function"]["arguments"])  # before the try, so failing calls are logged too
             try:
                 args = json.loads(call["function"]["arguments"])
                 content, update = tools[name](args, {**state, **updates})
