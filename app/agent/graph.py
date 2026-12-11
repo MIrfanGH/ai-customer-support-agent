@@ -3,11 +3,13 @@ LangGraph agent for POST /agent/ask: agent -> tools -> agent ... until a text re
 the step limit, or a tool failure (the last two escalate to a ticket).
 
 One step = one agent-node run = one LLM call. At most MAX_STEPS per request.
+With a checkpointer, each request is one turn of a conversation saved under its thread_id.
 """
 
 import json
 import logging
 from typing import TypedDict
+from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
 
@@ -24,8 +26,10 @@ logger = logging.getLogger(__name__)  # "app.agent.graph"
 
 
 class AgentState(TypedDict):
-    query: str               # original user query, used as Ticket.query
-    messages: list[dict]     # OpenAI-format history: system, user, assistant, tool
+    """The agent graph's state, passed between nodes and saved by the checkpointer after every step.
+    Only messages carry over to the next turn; run_agent resets the other fields."""
+    query: str               # this turn's user question, used as Ticket.query
+    messages: list[dict]     # OpenAI-format history of the whole conversation: system, user, assistant, tool
     steps: int               # agent-node runs so far (= LLM calls)
     sources: list[str]       # doc names returned by search_docs, deduplicated
     ticket_id: int | None    # set by the create_ticket tool or the escalate node
@@ -68,8 +72,9 @@ def route_after_tools(state: AgentState) -> str:
     return "escalate" if state["error"] else "agent"
 
 
-def build_graph(db, top_k: int):
-    """Compile the graph with tools and ticket creation bound to this request's DB session."""
+def build_graph(db, top_k: int, checkpointer=None):
+    """Compile the graph with tools and ticket creation bound to this request's DB session.
+    With a checkpointer, LangGraph saves the state after every step."""
     tools = make_tools(db, top_k)
 
     def tools_node(state: AgentState) -> dict:
@@ -105,23 +110,48 @@ def build_graph(db, top_k: int):
     graph.add_conditional_edges("agent", route_after_agent, ["tools", "escalate", END])
     graph.add_conditional_edges("tools", route_after_tools, ["agent", "escalate"])
     graph.add_edge("escalate", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
-def run_agent(db, query: str, top_k: int = 5) -> AgentAskResponse:
-    """HTTP-free entry point: run the graph for one query and map the final state to the response."""
-    state = build_graph(db, top_k).invoke({
+def repair_history(messages: list[dict], ticket_id: int | None) -> list[dict]:
+    """Make a saved thread valid for OpenAI before the next question.
+
+    A turn that ends in the escalate node (step limit or tool failure) leaves an assistant
+    message whose tool calls never got replies, which OpenAI rejects. Drop it, and record
+    the escalation the user was told about.
+    """
+    if not messages[-1].get("tool_calls"):
+        return messages
+    messages = messages[:-1]
+    if ticket_id is not None:
+        messages.append({"role": "assistant", "content": f"Escalated to a human. Ticket ID: {ticket_id}."})
+    return messages
+
+
+def run_agent(db, query: str, top_k: int = 5, thread_id: UUID | None = None,
+              checkpointer=None) -> AgentAskResponse:
+    """HTTP-free entry point: run one turn and map the final state to the response.
+
+    With a checkpointer the turn continues the saved thread (a new one when thread_id is None).
+    Without one, every call is a fresh single-turn conversation, as before.
+    """
+    graph = build_graph(db, top_k, checkpointer)
+    messages, config = [{"role": "system", "content": AGENT_SYSTEM_PROMPT}], None
+    if checkpointer is not None:
+        thread_id = str(thread_id or uuid4())
+        config = {"configurable": {"thread_id": thread_id}}
+        saved = graph.get_state(config).values  # {} for a new thread
+        if saved:
+            messages = repair_history(saved["messages"], saved["ticket_id"])
+    state = graph.invoke({  # per-turn fields start fresh; only messages carry over
         "query": query,
-        "messages": [
-            {"role": "system", "content": AGENT_SYSTEM_PROMPT},
-            {"role": "user", "content": query},
-        ],
+        "messages": messages + [{"role": "user", "content": query}],
         "steps": 0,
         "sources": [],
         "ticket_id": None,
         "error": None,
         "answer": None,
-    })
+    }, config)
     ticket_id = state["ticket_id"]
     return AgentAskResponse(
         escalated=ticket_id is not None,
@@ -130,4 +160,5 @@ def run_agent(db, query: str, top_k: int = 5) -> AgentAskResponse:
         ticket_id=ticket_id,
         steps=state["steps"],
         message=ESCALATION_MESSAGE.format(ticket_id=ticket_id) if ticket_id is not None else None,
+        thread_id=thread_id if config else None,
     )
