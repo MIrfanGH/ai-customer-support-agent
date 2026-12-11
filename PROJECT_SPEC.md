@@ -13,13 +13,16 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - Gate 2: LLM must call answer_query or escalate_to_human (tool_choice=required).
 - Tool arguments validated with Pydantic; invalid output retried with error feedback (max 3).
 - Every escalation creates a ticket (query, reason; Gate 2 also stores summary and sources).
+- POST /agent/ask: LangGraph agent with search_docs, create_ticket and get_ticket_status; at most 5 LLM calls per turn, then a ticket (also on a tool failure).
+- Multi-turn memory on /agent/ask: state saved per thread_id in Postgres (LangGraph checkpointer), survives restarts. /ask stays single-turn.
 - Eval: 41-case golden set, baseline 37/41, now 40/41 (see eval/REPORT.md).
 
 ## Planned
 - User document upload and per-user querying (data isolation to be designed with it)
 - Asynchronous ingestion and LLM calls with Celery
 - Redis caching
-- Hybrid search, reranking, conversation memory
+- Hybrid search, reranking
+- Agent memory: history trimming, cleanup of old threads, thread ownership (with auth)
 - Eval fixes: take sources_used from retrieved chunk metadata, tighten the answer/escalate rule in the tool prompt, escalate with a ticket when tool-call retries fail
 
 ## Must NOT do

@@ -21,6 +21,7 @@ The demo corpus is the product documentation of my own SaaS, [MyDailyBlog](https
 | Database | PostgreSQL + pgvector (HNSW index, cosine) via SQLAlchemy |
 | Embeddings | OpenAI `text-embedding-3-small` (1536-dim) |
 | LLM | OpenAI `gpt-4o-mini`, tool calling |
+| Agent | LangGraph (`StateGraph`), Postgres checkpointer (`langgraph-checkpoint-postgres`) |
 | Chunk budgeting | tiktoken (`cl100k_base`) |
 | Local infra | Docker (`pgvector-db`) |
 
@@ -45,10 +46,11 @@ The demo corpus is the product documentation of my own SaaS, [MyDailyBlog](https
 
 -  **RAG** over pgvector with similarity scores returned on every response (`top_score`)
 -  **Two escalation gates**: Gate 1 deterministic (retrieval score, before the LLM), Gate 2 the LLM's own decision (`escalate_to_human`)
--  **Forced tool calling**: the model must call `answer_query` or `escalate_to_human` (`tool_choice=required`), never free text; the first call is used (parallel calls not yet disabled)
+-  **Forced tool calling**: the model must call `answer_query` or `escalate_to_human` (`tool_choice=required`), never free text; `parallel_tool_calls=False`, so the model returns at most one call
 -  **Validated + retried**: tool arguments checked with Pydantic (schema, not factual support), bad calls fed back to the model
 -  **Ticketing**: every escalation is persisted as a ticket (query, reason). Gate 2 tickets also store the LLM's summary and retrieved sources; Gate 1 tickets don't yet (known gap)
 -  **One LLM call on the happy path**: tool arguments are the final content, no second phrasing call
+-  **Agent endpoint with memory** (`POST /agent/ask`): a LangGraph agent with `search_docs`, `create_ticket` and `get_ticket_status`, at most 5 LLM calls per turn, escalating to a ticket at that cap or on a tool failure. Conversations are saved per `thread_id` in Postgres and survive a server restart (checked live: [docs/smoke_test.md](docs/smoke_test.md))
 
 ---
 
@@ -123,6 +125,8 @@ The demo corpus is the product documentation of my own SaaS, [MyDailyBlog](https
 
 There is no separate classify step: the two gates are the routing between answering and escalating.
 
+`POST /agent/ask` is a separate LangGraph agent over the same retrieval and tickets, with conversation memory: [docs/architecture.md](docs/architecture.md#11-agent-endpoint-and-conversation-memory).
+
 ---
 
 ##  Example Runs
@@ -144,8 +148,9 @@ ai-customer-support-agent/
 ├── app/
 │   ├── main.py              FastAPI app
 │   ├── config.py            settings from .env
-│   ├── api/routes.py        POST /ask
+│   ├── api/routes.py        POST /ask, POST /agent/ask
 │   ├── answering/service.py answer_or_escalate() - the pipeline
+│   ├── agent/               LangGraph agent: graph, tools, schemas, memory (checkpointer)
 │   ├── llm/                 client, prompts, tools, schemas, messages, llm_utils
 │   ├── retrieval/           vector_store, context
 │   ├── ingestion/           extractor, chunker, embedder, pipeline
@@ -154,8 +159,8 @@ ai-customer-support-agent/
 ├── data/documents/          source markdown
 ├── scripts/                 init_db, threshold_score, debug_pipeline
 ├── eval/                    golden_set.json, grading.py, run_golden_set.py, results/baseline.json, REPORT.md
-├── tests/                   pytest: grading, service, api, chunker (offline, mocked LLM)
-├── docs/                    architecture.md, decisions.md
+├── tests/                   pytest: grading, service, api, chunker, agent, agent memory, retrieval metrics (offline, mocked LLM)
+├── docs/                    architecture.md, decisions.md, smoke_test.md
 ├── PROJECT_SPEC.md
 └── COSTS.md
 ```
@@ -201,7 +206,7 @@ RETRIEVAL_THRESHOLD=0.35
 **3. Create tables, ingest, run** (from the repo root):
 
 ```bash
-python -m scripts.init_db            # enables pgvector extension, then creates doc_chunks + tickets tables
+python -m scripts.init_db            # enables pgvector, creates doc_chunks + tickets and the agent's checkpoint tables
 python -m app.ingestion.pipeline     # ingests data/documents/*.md (needs OPENAI_API_KEY)
 uvicorn app.main:app --reload        # docs at http://127.0.0.1:8000/docs
 ```
@@ -232,6 +237,18 @@ curl -X POST http://127.0.0.1:8000/ask \
 
 Escalated responses return `"escalated": true` and a `ticket_id`. Full response shapes: [docs/architecture.md](docs/architecture.md#8-response-model).
 
+The agent returns a `thread_id`; send it back to continue the conversation:
+
+```bash
+curl -X POST http://127.0.0.1:8000/agent/ask \
+  -H "Content-Type: application/json" \
+  -d '{"query": "How do I reset my password?"}'
+
+curl -X POST http://127.0.0.1:8000/agent/ask \
+  -H "Content-Type: application/json" \
+  -d '{"query": "And if the email never arrives?", "thread_id": "<thread_id from the first reply>"}'
+```
+
 ---
 
 ##  Evaluation
@@ -247,7 +264,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 
 **Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
-**Tests.** `python -m pytest` runs 33 offline tests in about 2s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline and `/ask` route with OpenAI, the DB and retrieval faked. No API key or DB needed.
+**Tests.** `python -m pytest` runs 116 offline tests in about 3s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline, the `/ask` route and the agent (with an in-memory checkpointer) with OpenAI, the DB and retrieval faked. No API key or DB needed.
 
 ---
 
@@ -258,13 +275,15 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 - **Citations come from chunk metadata, but the model chooses which chunks to cite.** A chunk the answer used can still be left out.
 - **Non-English queries** score lower against the English-only corpus.
 - If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
-- Gate 1 tickets do not store retrieved sources.- Not built yet: user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
+- Gate 1 tickets do not store retrieved sources.
+- **Agent memory is basic.** Every turn resends the whole thread (no trimming), so cost grows with length and a long thread will eventually hit the context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation. Responses describe only the current turn: questions about the conversation itself ("What did I ask first?") are answered from history with empty `sources`, and a turn about an earlier ticket returns `ticket_id: null`.
+- Not built yet: user document upload, background processing (Celery), caching (Redis), reranking, hybrid search, streaming, and auth.
 
 ---
 
 ##  Deep Documentation
 
-Per-step walkthrough, tool-calling and retry flow, failure behaviour, threshold derivation, ingestion: [`docs/architecture.md`](docs/architecture.md). Design decisions: [`docs/decisions.md`](docs/decisions.md).
+Per-step walkthrough, tool-calling and retry flow, failure behaviour, threshold derivation, ingestion: [`docs/architecture.md`](docs/architecture.md). Design decisions: [`docs/decisions.md`](docs/decisions.md). Live runs of both endpoints: [`docs/smoke_test.md`](docs/smoke_test.md).
 
 ---
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Deep reference for the `/ask` pipeline. Quick overview: [README](../README.md). Why-decisions: [decisions.md](decisions.md).
+Deep reference for the `/ask` pipeline, plus the `/agent/ask` agent and its conversation memory (section 11). Quick overview: [README](../README.md). Why-decisions: [decisions.md](decisions.md).
 
 Threshold and model names live in `app/config.py` / `.env`; this doc does not hard-code them except in the derivation below.
 
@@ -86,7 +86,8 @@ The diagram steps cover my 8-step build pipeline (classify, retrieve, tool, cont
 | Application | `app/answering/service.py` | `answer_or_escalate(db, query, top_k)`: the whole pipeline. No FastAPI imports. |
 | Retrieval | `app/retrieval/` | `vector_store.py` search/upsert, `context.py` context building. |
 | LLM | `app/llm/` | client, prompts, tools, schemas, `llm_utils.py`, response strings in `messages.py`. |
-| Tickets | `app/ticket/service.py` | `create_ticket()`: the only DB side effect besides ingestion. |
+| Agent | `app/agent/` | `/agent/ask`: LangGraph graph (`graph.py`), tools (`tools.py`), request/response models (`schemas.py`), checkpointer (`memory.py`). See section 11. |
+| Tickets | `app/ticket/service.py` | `create_ticket()`: the only DB side effect besides ingestion and the agent's saved conversations. |
 | Persistence | `app/db/` | models, session. |
 
 The service never touches the Ticket model directly; it goes through `create_ticket()`.
@@ -101,7 +102,7 @@ The service never touches the Ticket model directly; it goes through `create_tic
 
 **Threshold derivation (0.35).** Picked from our own score table (`scripts/threshold_score.py`), not generic numbers: lowest in-scope query 0.369, highest out-of-scope query 0.328. The gap is 0.04 on a small query set, so treat 0.35 as provisional: it is sensitive to re-chunking, re-embedding and new queries. Re-derive it (`scripts/threshold_score.py`) after any change that moves similarity scores: chunking, embedding model, corpus, or retrieval/distance logic. Prompt changes don't affect the score. Validate on a larger labelled set that measures both false escalations and unanswerable questions that pass the gate.
 
-**Eval update.** The 41-case run shows answerable and unanswerable queries overlapping in the 0.34-0.37 band (after the R3 chunker fix, P05 at 0.342 is now below A02 at 0.343), so lowering the threshold to save one case would break another. See section 11.
+**Eval update.** The 41-case run shows answerable and unanswerable queries overlapping in the 0.34-0.37 band (after the R3 chunker fix, P05 at 0.342 is now below A02 at 0.343), so lowering the threshold to save one case would break another. See section 12.
 
 **Why two gates.** Gate 1 is a cheap deterministic early exit for very weak retrieval. Gate 2 handles the case where the score looks fine but the retrieved text still doesn't answer the question; only the model reading the context can judge that.
 
@@ -264,7 +265,37 @@ Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is
 - Details: `eval/REPORT.md`. Re-run all cases after any change to chunking, embeddings, threshold, retrieval, prompts, tool schemas, model or application logic.
 
 
-## 11. Known limitations
+## 11. Agent endpoint and conversation memory
+
+`POST /agent/ask` runs a LangGraph agent (`app/agent/graph.py`) over the same retrieval and tickets. `/ask` is unchanged and single-turn.
+
+    START -> agent --tool calls--> tools --ok--> agent ... --text reply--> END
+               |  5th LLM call still asks for tools   | a tool raised
+               +-------------> escalate <-------------+ -> END
+
+- **agent node:** one LLM call with the three tools. The model may also reply in plain text, which ends the turn. At most `MAX_STEPS = 5` LLM calls per turn.
+- **tools node:** runs the requested tools. Any exception stops the turn and records the error.
+- **escalate node:** at the step cap or after a tool error it creates a ticket ("agent step limit reached (5)" / "agent tool failure: ..."), unless this turn already created one, which it reuses.
+
+| Tool | What it does |
+|---|---|
+| `search_docs` | `VectorStore.search(top_k)`. Below the 0.35 threshold it returns "No relevant docs found."; otherwise chunk text and source names. Records the sources. |
+| `create_ticket` | Stores a ticket with the user's own question, the LLM's reason and summary, and the sources searched so far. |
+| `get_ticket_status` | Looks up a ticket by ID: status and created_at, or "Ticket not found." |
+
+**Memory.** LangGraph's Postgres checkpointer (`app/agent/memory.py`) saves the graph's state after every step, keyed by `thread_id`, in tables in the app's own database. `scripts/init_db.py` creates the tables, and `app/main.py` opens the checkpointer once at start-up. A request without `thread_id` starts a new thread (a random UUID, returned in the response); sending it back continues the conversation, also after a restart.
+
+Each turn, `run_agent`:
+1. loads the thread's saved messages;
+2. repairs them: a turn that ended in the escalate node leaves an assistant message whose tool calls never got replies, which OpenAI rejects. `repair_history` drops it and adds "Escalated to a human. Ticket ID: N.";
+3. appends the new question and resets the per-turn fields (steps, sources, ticket_id, error, answer). Only messages carry over.
+
+The prompt requires `search_docs` for every new product question, even if earlier turns covered it. History is used only to understand what a question refers to ("that ticket", "the email").
+
+`AgentAskResponse`: `escalated`, `answer`, `sources` (this turn's searches), `ticket_id` (this turn's), `steps`, `message`, `thread_id`. Tests: `tests/test_agent.py` (graph and tools), `tests/test_agent_memory.py` (memory, with LangGraph's in-memory checkpointer). Live runs: [smoke_test.md](smoke_test.md).
+
+
+## 12. Known limitations
 
 - **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.342 and got escalated by mistake (P05), while an adversarial question scored *higher*, 0.343, and was blocked by only 0.007 (A02). No single cutoff can pass the first and block the second. That second pass was luck, so I don't treat the threshold as a security control.
 - **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce mistakes in both directions but can't rule them out.
@@ -272,4 +303,5 @@ Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is
 - **Non-English queries score lower.** The corpus is English only, so questions in other languages match less well.
 - **Failure handling is incomplete.** If the LLM can't produce a valid tool call after 3 tries, `/ask` returns a 500 (I plan to escalate with a ticket instead). If creating the ticket also fails, there is no fallback yet (see section 6).
 - **Gate 1 tickets are thin.** They don't store the retrieved sources yet.
-- **Not built yet:** user document upload, background processing (Celery), caching (Redis), conversation memory, reranking, hybrid search, streaming, and auth.
+- **Agent memory is basic.** Every turn resends the whole thread (no trimming or summarising), so cost grows with length and a long thread will eventually hit the model's context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation, and any client-chosen UUID is accepted. The response describes only the current turn: questions about the conversation itself ("What did I ask first?") are answered from history with empty `sources`, and a turn about an earlier ticket returns `ticket_id: null`. The repair after a step-cap or tool-error escalation is tested offline only.
+- **Not built yet:** user document upload, background processing (Celery), caching (Redis), reranking, hybrid search, streaming, and auth.
