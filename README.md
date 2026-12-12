@@ -264,7 +264,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 
 **Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
-**Tests.** `python -m pytest` runs 116 offline tests in about 3s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline, the `/ask` route and the agent (with an in-memory checkpointer) with OpenAI, the DB and retrieval faked. No API key or DB needed.
+**Tests.** `python -m pytest` runs 120 offline tests in about 3s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline, the `/ask` route and the agent (with an in-memory checkpointer) with OpenAI, the DB and retrieval faked, including scripted OpenAI errors. No API key or DB needed.
 
 ---
 
@@ -274,7 +274,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 - **Grounding is mitigated, not guaranteed.** Pydantic validates the output schema, not factual support from the context. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce wrong answers and wrong escalations but can't rule them out.
 - **Citations come from chunk metadata, but the model chooses which chunks to cite.** A chunk the answer used can still be left out.
 - **Non-English queries** score lower against the English-only corpus.
-- If the LLM fails to produce a valid tool call after 3 attempts, `/ask` returns a 500 (planned: escalate with a ticket). If ticket creation also fails there is no fallback yet.
+- **Failure handling covers OpenAI, not the database.** OpenAI errors (after a 30 s timeout and the SDK's 2 retries) and no valid tool call after 3 attempts become tickets instead of 500s, in `/ask` and the agent, so during an OpenAI outage every question lands in the human queue. A database failure while creating that ticket still returns a 500.
 - Gate 1 tickets do not store retrieved sources.
 - **Agent memory is basic.** Every turn resends the whole thread (no trimming), so cost grows with length and a long thread will eventually hit the context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation. Responses describe only the current turn: questions about the conversation itself ("What did I ask first?") are answered from history with empty `sources`, and a turn about an earlier ticket returns `ticket_id: null`.
 - Not built yet: user document upload, background processing (Celery), caching (Redis), reranking, hybrid search, streaming, and auth.

@@ -12,6 +12,7 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - Gate 1: top score below threshold (0.35) -> ticket, no LLM call.
 - Gate 2: LLM must call answer_query or escalate_to_human (tool_choice=required).
 - Tool arguments validated with Pydantic; invalid output retried with error feedback (max 3).
+- OpenAI errors (30 s timeout, SDK retries) and no valid tool call after 3 attempts -> ticket instead of a 500, in /ask and the agent.
 - Every escalation creates a ticket (query, reason; Gate 2 also stores summary and sources).
 - POST /agent/ask: LangGraph agent with search_docs, create_ticket and get_ticket_status; at most 5 LLM calls per turn, then a ticket (also on a tool failure).
 - Multi-turn memory on /agent/ask: state saved per thread_id in Postgres (LangGraph checkpointer), survives restarts. /ask stays single-turn.
@@ -23,7 +24,6 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - Redis caching
 - Hybrid search, reranking
 - Agent memory: history trimming, cleanup of old threads, thread ownership (with auth)
-- Eval fixes: take sources_used from retrieved chunk metadata, tighten the answer/escalate rule in the tool prompt, escalate with a ticket when tool-call retries fail
 
 ## Must NOT do
 - No refunds, payment actions, or modifying user data.

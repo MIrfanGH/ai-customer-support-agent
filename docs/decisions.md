@@ -34,3 +34,6 @@
 **Decision:** the agent prompt requires `search_docs` for every new product question, even if earlier turns covered it. The history is used only to understand what the question refers to.
 **Why:** in live runs the agent sometimes answered a follow-up from its earlier answer, with empty sources. Grounding should come from this turn's search.
 **Trade-off:** each follow-up costs one embedding and one more LLM call. The rule is in the prompt, so this is mitigated, not guaranteed (checked in 1 fresh thread).
+
+## 6. Agent tool failures stay tickets
+**Decision:** any exception inside an agent tool becomes a ticket (S00), bugs included, while elsewhere only OpenAI errors are caught; the user gets a human handoff instead of a 500, and `logger.exception` keeps the full traceback so a bug is still visible in the log.

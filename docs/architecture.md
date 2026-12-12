@@ -97,7 +97,7 @@ The service never touches the Ticket model directly; it goes through `create_tic
 ## 3. Retrieval and Gate 1
 
 - Query is embedded, ordered by cosine distance in pgvector (HNSW index).
-- `score = 1 - distance`; `top_score` is returned in every response for debugging and eval.
+- `score = 1 - distance`; `top_score` is returned in every response for debugging and eval (`null` only if the embedding call failed).
 - Gate 1 is deterministic and runs before the generation call. It saves the LLM call, not the query embedding call, which still happens (embedding is needed to get the score).
 
 **Threshold derivation (0.35).** Picked from our own score table (`scripts/threshold_score.py`), not generic numbers: lowest in-scope query 0.369, highest out-of-scope query 0.328. The gap is 0.04 on a small query set, so treat 0.35 as provisional: it is sensitive to re-chunking, re-embedding and new queries. Re-derive it (`scripts/threshold_score.py`) after any change that moves similarity scores: chunking, embedding model, corpus, or retrieval/distance logic. Prompt changes don't affect the score. Validate on a larger labelled set that measures both false escalations and unanswerable questions that pass the gate.
@@ -137,7 +137,7 @@ JSON schemas sent to the model are generated from the Pydantic models, so schema
 
                             ┌─────────────────────────────────────────┐
                             │ call LLM                                │◄───┐ max 3 attempts,
-                            │ tools=[answer_query, escalate_to_human] │    │ then ValueError
+                            │ tools=[answer_query, escalate_to_human] │    │ then LLMToolCallError
                             │ tool_choice = required                  │    │
                             └─────────────────────────────────────────┘    │
                                                 │                         │
@@ -169,9 +169,9 @@ JSON schemas sent to the model are generated from the Pydantic models, so schema
 
 Errors go back as a `tool` message tied to the failing `tool_call_id`, so the model sees the error in context.
 
-**Failure behaviour today:** after 3 failed attempts `ValueError` propagates out of `answer_or_escalate` and `/ask` returns a 500. Retries improve the odds of a valid call; they do not guarantee success. Planned: custom `LLMToolCallError`, caught in the service, which escalates with a ticket instead.
+**Failure behaviour:** after 3 failed attempts `call_llm_with_tools` raises `LLMToolCallError`, and the service escalates with a ticket ("no valid tool call after 3 attempts"). Retries improve the odds of a valid call; they do not guarantee success. OpenAI API errors are handled the same way: both clients have a 30 s timeout and the SDK retries a failed call twice with backoff; if it still fails, the service logs the error and creates a ticket ("embedding failed: \<Error>" or "LLM call failed: \<Error>"). Only `openai.APIError` and `LLMToolCallError` are caught, so any other exception is a bug in our code and still returns a 500.
 
-**Caveat on that fallback:** a ticket fallback only helps if ticket creation succeeds. `create_ticket` rolls back and re-raises, so a DB failure would still surface as a 500. Needs an explicit policy (log with request context, return a clear error) rather than assuming escalation always works.
+**Caveat on that fallback:** a ticket fallback only helps if ticket creation succeeds. `create_ticket` rolls back and re-raises, so a DB failure still surfaces as a 500. Needs an explicit policy (log with request context, return a clear error) rather than assuming escalation always works.
 
 **Parallel tool calls:** `parallel_tool_calls=False` and `temperature=0.0` are set on the call, so the model returns at most one tool call per response and only `tool_calls[0]` is used.
 
@@ -201,6 +201,10 @@ Gate 1 escalation (no `answer`):
 Gate 2 escalation (`answer` is the LLM's summary):
 ```json
 {"escalated": true, "top_score": 0.531, "answer": "...", "sources_used": null, "ticket_id": 2, "message": "Your query has been escalated..."}
+```
+OpenAI failure (`top_score` is `null` only when the embedding call itself failed):
+```json
+{"escalated": true, "top_score": null, "answer": null, "sources_used": null, "ticket_id": 3, "message": "Your query has been escalated..."}
 ```
 
 User-facing strings live in `app/llm/messages.py`, not in the service.
@@ -275,7 +279,7 @@ Gaps: if a file shrinks, stale higher-index chunks remain; content-hash dedup is
 
 - **agent node:** one LLM call with the three tools. The model may also reply in plain text, which ends the turn. At most `MAX_STEPS = 5` LLM calls per turn.
 - **tools node:** runs the requested tools. Any exception stops the turn and records the error.
-- **escalate node:** at the step cap or after a tool error it creates a ticket ("agent step limit reached (5)" / "agent tool failure: ..."), unless this turn already created one, which it reuses.
+- **escalate node:** at the step cap, after a tool error, or when the agent's LLM call fails with an OpenAI error, it creates a ticket ("agent step limit reached (5)" / "agent tool failure: ..." / "agent LLM failure: ..."), unless this turn already created one, which it reuses.
 
 | Tool | What it does |
 |---|---|
@@ -299,9 +303,9 @@ The prompt requires `search_docs` for every new product question, even if earlie
 
 - **The threshold is a rough filter, not a precise one.** 0.35 is a single cutoff I picked from this corpus's own scores, and the eval shows it can't cleanly tell answerable questions from unanswerable ones. A valid Hinglish question scored 0.342 and got escalated by mistake (P05), while an adversarial question scored *higher*, 0.343, and was blocked by only 0.007 (A02). No single cutoff can pass the first and block the second. That second pass was luck, so I don't treat the threshold as a security control.
 - **Grounding helps but isn't guaranteed.** Pydantic checks that the tool arguments have the right shape, not that the answer is actually supported by the documents. The answer/escalate rules are prompt-based and were tuned on eval cases, so they reduce mistakes in both directions but can't rule them out.
-- **The model chooses which chunks to cite.** Source names come from chunk metadata, so they can't be malformed. A chunk the answer used can still be left out.
+- **The model chooses which chunks to cite.** Source names come from chunk metadata, so they can't be malformed. A chunk the answer used can still be left out. Citations are bounded by the retrieved chunks, not the ones shown: at `top_k` 19–20 the 1000-token context may not fit every chunk, and a citation of an unshown chunk would still map to its source.
 - **Non-English queries score lower.** The corpus is English only, so questions in other languages match less well.
-- **Failure handling is incomplete.** If the LLM can't produce a valid tool call after 3 tries, `/ask` returns a 500 (I plan to escalate with a ticket instead). If creating the ticket also fails, there is no fallback yet (see section 6).
+- **Failure handling covers OpenAI, not the database.** OpenAI errors and a failed tool call become tickets (section 6), so during an OpenAI outage every question lands in the human queue. A database failure while creating that ticket still returns a 500.
 - **Gate 1 tickets are thin.** They don't store the retrieved sources yet.
 - **Agent memory is basic.** Every turn resends the whole thread (no trimming or summarising), so cost grows with length and a long thread will eventually hit the model's context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation, and any client-chosen UUID is accepted. The response describes only the current turn: questions about the conversation itself ("What did I ask first?") are answered from history with empty `sources`, and a turn about an earlier ticket returns `ticket_id: null`. The repair after a step-cap or tool-error escalation is tested offline only.
 - **Not built yet:** user document upload, background processing (Celery), caching (Redis), reranking, hybrid search, streaming, and auth.

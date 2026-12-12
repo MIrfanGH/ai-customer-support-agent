@@ -35,7 +35,8 @@ Hypothesis: either the 1000-token context limit cuts off the roles chunk, or the
   the LLM and the LLM doesn't cite it.
 
 Evidence: debug_pipeline shows roles retrieved at rank 5 (0.482) and present in the context.
-  The whole prompt is 550 tokens, so the 1000-token limit never applies at top_k=5.
+  The context is 252 tokens, so the 1000-token context limit never applies at top_k=5 (re-measured
+  2026-12-12 with tiktoken cl100k_base; the whole prompt, system 516 + user message 269, is 785 tokens).
   The answer says "a Reader can request AI summaries", a fact found only in the roles chunk.
 Fix: Done (R1), same chunk-number citations as above, plus one prompt line: "When calling
   answer_query, set used_chunks to the [n] of every chunk your answer takes a fact from, even a
