@@ -29,7 +29,7 @@ class AskResponse(BaseModel):
     Response model for the /ask endpoint.
     """
     escalated: bool
-    top_score: float
+    top_score: float | None     # None only when the search itself failed (OpenAI embedding error)
     answer: str | None = None   # Default to None so incase the query was escalated to a human agent 
     sources_used: list[str] | None = None
     ticket_id: int | None = None 

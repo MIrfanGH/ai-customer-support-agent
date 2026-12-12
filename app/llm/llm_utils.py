@@ -5,6 +5,9 @@ from pydantic import BaseModel, ValidationError
 from app.llm.schemas import AnswerToolArgs, EscalateToolArgs
 
 
+class LLMToolCallError(ValueError):
+    """The LLM produced no valid tool call within max_retries attempts (a ValueError, so old callers still catch it)."""
+
 
 def call_llm_with_tools(client, system_prompt: str, user_message: str, tools, max_retries: int = 3) -> tuple[str, object]:
     """
@@ -23,7 +26,8 @@ def call_llm_with_tools(client, system_prompt: str, user_message: str, tools, ma
         tool_name, validated_args
 
     Raises:
-        ValueError: if no valid tool call is produced after MAX_RETRIES attempts.
+        LLMToolCallError: if no valid tool call is produced after max_retries attempts.
+        openai.APIError: if the API call itself fails (after the SDK's own retries).
     """
 
 
@@ -81,7 +85,7 @@ def call_llm_with_tools(client, system_prompt: str, user_message: str, tools, ma
             })
             continue # continue ensures that the loop will retry calling the LLM with the updated messages, and not break out of the loop until a valid tool call is made or max_retries is reached.
 
-    raise ValueError(f"LLM failed to produce a valid tool call after {max_retries} attempts: {last_error}")
+    raise LLMToolCallError(f"LLM failed to produce a valid tool call after {max_retries} attempts: {last_error}")
 
 
 

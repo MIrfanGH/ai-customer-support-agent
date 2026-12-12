@@ -55,6 +55,20 @@ def test_agent_escalates_on_tool_failure(db, llm, monkeypatch):
     assert [t.reason for t in db.added] == ["agent tool failure: search_docs: db down"]
 
 
+def test_agent_escalates_on_llm_failure_keeping_searched_sources(db, llm, retrieval, chunks, api_error):
+    retrieval(chunks)
+    fake = llm(SEARCH, api_error())                        # step 1 searches, step 2's LLM call fails
+
+    resp = run_agent(db, "How do I reset my password?")   # no exception reaches the caller
+
+    assert len(fake.requests) == 2
+    ticket, = db.added
+    assert ticket.reason == "agent LLM failure: APIConnectionError"
+    assert ticket.retrieved_sources == ["accounts_and_login", "troubleshooting"]  # from step 1's search
+    assert resp.escalated is True and resp.answer is None and resp.ticket_id == 1
+    assert resp.steps == 2                                 # the failed call counts as a step
+
+
 # ---------- ticket tools: create_ticket and get_ticket_status ----------
 
 def test_create_ticket_stores_user_query_and_searched_sources(db, llm, retrieval, chunks):

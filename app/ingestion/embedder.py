@@ -1,9 +1,10 @@
 from openai import OpenAI
 from app.config import settings
+from app.llm.client import OPENAI_TIMEOUT
 
 
 
-client = OpenAI(api_key=settings.openai_api_key)
+client = OpenAI(api_key=settings.openai_api_key, timeout=OPENAI_TIMEOUT)
 
 
 def get_embedding(text: list[str]):

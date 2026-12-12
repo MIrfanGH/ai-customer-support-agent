@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db.session import get_db
-from app.llm.messages import ANSWER_QUERY_MESSAGE
+from app.llm.messages import ANSWER_QUERY_MESSAGE, ESCALATION_MESSAGE
 from app.main import app
 
 ANSWER = ("answer_query", {"answer": "Use Forgot password.", "used_chunks": [1]})
@@ -31,6 +31,23 @@ def test_ask_returns_answer(api, llm, retrieval, chunks):
         "sources_used": ["accounts_and_login"],
         "ticket_id": None,
         "message": ANSWER_QUERY_MESSAGE,
+    }
+
+
+def test_ask_returns_200_with_ticket_when_openai_fails(api, llm, retrieval, chunks, api_error):
+    retrieval(chunks)
+    llm(api_error())
+
+    resp = api.post("/ask", json={"query": "How do I reset my password?"})
+
+    assert resp.status_code == 200  # not a 500
+    assert resp.json() == {
+        "escalated": True,
+        "top_score": 0.62,
+        "answer": None,
+        "sources_used": None,
+        "ticket_id": 1,
+        "message": ESCALATION_MESSAGE.format(ticket_id=1),
     }
 
 

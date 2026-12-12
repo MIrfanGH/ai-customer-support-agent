@@ -1,6 +1,6 @@
 """
 LangGraph agent for POST /agent/ask: agent -> tools -> agent ... until a text reply,
-the step limit, or a tool failure (the last two escalate to a ticket).
+the step limit, or a tool or OpenAI failure (the last two escalate to a ticket).
 
 One step = one agent-node run = one LLM call. At most MAX_STEPS per request.
 With a checkpointer, each request is one turn of a conversation saved under its thread_id.
@@ -12,6 +12,7 @@ from typing import TypedDict
 from uuid import UUID, uuid4
 
 from langgraph.graph import END, START, StateGraph
+from openai import APIError
 
 from app.agent.schemas import AgentAskResponse
 from app.agent.tools import AGENT_TOOLS, make_tools
@@ -33,18 +34,23 @@ class AgentState(TypedDict):
     steps: int               # agent-node runs so far (= LLM calls)
     sources: list[str]       # doc names returned by search_docs, deduplicated
     ticket_id: int | None    # set by the create_ticket tool or the escalate node
-    error: str | None        # set by the tools node when a tool raises
+    error: str | None        # "tool failure: ..." or "LLM failure: ..."; set when a tool or the LLM call raises
     answer: str | None       # final text reply; cleared by the escalate node
 
 
 def agent_node(state: AgentState) -> dict:
-    """Call the LLM once; store its reply as a plain dict and count the step."""
-    response = client.chat.completions.create(
-        model=settings.llm_model,
-        messages=state["messages"],
-        tools=AGENT_TOOLS,
-        temperature=0.0,
-    )
+    """Call the LLM once; store its reply as a plain dict and count the step.
+    An OpenAI error is recorded (only APIError; other exceptions are bugs and still raise)."""
+    try:
+        response = client.chat.completions.create(
+            model=settings.llm_model,
+            messages=state["messages"],
+            tools=AGENT_TOOLS,
+            temperature=0.0,
+        )
+    except APIError as e:
+        logger.warning("step %d LLM call failed: %s", state["steps"] + 1, e)
+        return {"steps": state["steps"] + 1, "error": f"LLM failure: {type(e).__name__}"}
     msg = response.choices[0].message
     reply = {"role": "assistant", "content": msg.content}
     if msg.tool_calls:
@@ -61,6 +67,8 @@ def agent_node(state: AgentState) -> dict:
 
 
 def route_after_agent(state: AgentState) -> str:
+    if state["error"]:
+        return "escalate"           # the LLM call itself failed
     if not state["messages"][-1].get("tool_calls"):
         return END                  # final answer, kept even on the last step
     if state["steps"] >= MAX_STEPS:
@@ -86,17 +94,18 @@ def build_graph(db, top_k: int, checkpointer=None):
             try:
                 args = json.loads(call["function"]["arguments"])
                 content, update = tools[name](args, {**state, **updates})
-            except Exception as e:
-                return {"error": f"{name}: {e}", **updates}
+            except Exception as e:  # any tool error, bugs included, becomes a ticket (S00); the traceback goes to the log
+                logger.exception("step %d tool %s failed", state["steps"], name)
+                return {"error": f"tool failure: {name}: {e}", **updates}
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
             updates.update(update)
         return {"messages": messages, **updates}
 
     def escalate_node(state: AgentState) -> dict:
-        """Create a ticket for a step-limit or tool-failure stop, unless one already exists."""
+        """Create a ticket for a step-limit, tool-failure or LLM-failure stop, unless one already exists."""
         if state["ticket_id"] is not None:
             return {"answer": None}
-        reason = (f"agent tool failure: {state['error']}" if state["error"]
+        reason = (f"agent {state['error']}" if state["error"]   # "agent tool failure: ..." / "agent LLM failure: ..."
                   else f"agent step limit reached ({MAX_STEPS})")
         ticket = create_ticket(db, query=state["query"], reason=reason,
                                retrieved_sources=state["sources"])

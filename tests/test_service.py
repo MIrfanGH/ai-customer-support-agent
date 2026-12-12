@@ -79,12 +79,44 @@ def test_answer_cites_sources_and_creates_no_ticket(db, llm, retrieval, chunks):
     assert "How do I reset my password?" in prompt and "[1]" in prompt
 
 
-def test_llm_failing_three_times_raises_and_creates_no_ticket(db, llm, retrieval, chunks):
+def test_llm_failing_three_times_escalates_with_ticket(db, llm, retrieval, chunks):
     retrieval(chunks)
     fake = llm(BAD_JSON, BAD_JSON, BAD_JSON)
 
-    with pytest.raises(ValueError, match="after 3 attempts"):
-        answer_or_escalate(db, "How do I reset my password?")
+    resp = answer_or_escalate(db, "How do I reset my password?")  # no exception reaches the caller
 
     assert len(fake.requests) == 3
-    assert db.added == []  # known gap: no fallback ticket, so /ask returns a 500
+    ticket, = db.added
+    assert ticket.reason == "no valid tool call after 3 attempts"
+    assert ticket.retrieved_sources == [c["source"] for c in chunks]
+    assert resp.escalated is True and resp.ticket_id == 1 and resp.top_score == 0.62
+
+
+# ---------- OpenAI errors: a ticket instead of a 500 ----------
+
+def test_embedding_failure_escalates_without_llm_call(db, llm, monkeypatch, api_error):
+    def failing_search(self, query, filters=None, top_k=5):
+        raise api_error()
+    monkeypatch.setattr("app.answering.service.VectorStore.search", failing_search)
+    fake = llm()
+
+    resp = answer_or_escalate(db, "How do I reset my password?")
+
+    assert fake.requests == []                             # no LLM call without retrieval
+    ticket, = db.added
+    assert ticket.reason == "embedding failed: APIConnectionError"
+    assert resp.escalated is True and resp.ticket_id == 1
+    assert resp.top_score is None                          # there is no score when the search failed
+
+
+def test_llm_api_failure_escalates_with_sources(db, llm, retrieval, chunks, api_error):
+    retrieval(chunks)
+    fake = llm(api_error(429))
+
+    resp = answer_or_escalate(db, "How do I reset my password?")
+
+    assert len(fake.requests) == 1                         # the app doesn't retry an API error; the SDK already did
+    ticket, = db.added
+    assert ticket.reason == "LLM call failed: RateLimitError"
+    assert ticket.retrieved_sources == [c["source"] for c in chunks]
+    assert resp.escalated is True and resp.ticket_id == 1 and resp.top_score == 0.62

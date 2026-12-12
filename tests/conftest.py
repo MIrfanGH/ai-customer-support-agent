@@ -28,6 +28,8 @@ import json
 from datetime import datetime, timezone
 from types import SimpleNamespace as NS   # an object built from keyword args: NS(a=1).a == 1
 
+import httpx2   # the HTTP library the openai SDK (3.x) builds its errors on
+import openai
 import pytest
 
 
@@ -46,7 +48,8 @@ def fake_response(reply, call_id):
 
 class FakeLLM:
     # FakeLLM mimics client.chat.completions.create(...).
-    # In:  scripted replies, e.g. ("answer_query", {...}), ("x", "{bad json"), None (no tool call), "text" (text reply)
+    # In:  scripted replies, e.g. ("answer_query", {...}), ("x", "{bad json"), None (no tool call), "text" (text reply),
+    #      or an exception such as openai.RateLimitError, which is raised as if the API call failed
     # Out: an object shaped like a real OpenAI response.
     # Records every request in .requests, so tests can assert what was sent and how often.
     # No replies left -> IndexError, so an unexpected extra LLM call fails the test.
@@ -57,7 +60,10 @@ class FakeLLM:
 
     def create(self, **kwargs):
         self.requests.append({**kwargs, "messages": list(kwargs["messages"])})  # copy: app mutates the list on retries
-        return fake_response(self.replies.pop(0), f"call_{len(self.requests)}")  # no replies left -> IndexError
+        reply = self.replies.pop(0)  # no replies left -> IndexError
+        if isinstance(reply, Exception):
+            raise reply
+        return fake_response(reply, f"call_{len(self.requests)}")
 
 
 class FakeSession:
@@ -111,6 +117,17 @@ def retrieval(monkeypatch):
             lambda self, query, filters=None, top_k=5: results,
         )
     return set_results
+
+
+@pytest.fixture
+def api_error():
+    """Factory for real OpenAI SDK errors: `api_error()` = can't reach OpenAI, `api_error(429)` = rate limited."""
+    def make(status=None):
+        request = httpx2.Request("POST", "https://api.openai.com/v1")
+        if status == 429:
+            return openai.RateLimitError("Rate limit reached", response=httpx2.Response(429, request=request), body=None)
+        return openai.APIConnectionError(request=request)
+    return make
 
 
 @pytest.fixture
