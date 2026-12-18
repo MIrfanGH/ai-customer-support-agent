@@ -80,7 +80,7 @@ class VectorStore:
                 "content": c.content,
                 "source": c.source,
                 "metadata": c.metadata_,
-                "score": 1-dist,
+                "score": 1-dist, # since distance is 1-cosine_similarity, we can get the similarity score by 1-distance
 
             }
 
