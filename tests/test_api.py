@@ -1,4 +1,4 @@
-"""Integration tests for POST /ask: HTTP -> request validation -> route -> service -> fakes."""
+"""Integration tests for POST /ask (HTTP -> request validation -> route -> service -> fakes) and the chat page."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -65,3 +65,11 @@ def test_ask_rejects_invalid_body(api, llm, body):
 
     assert resp.status_code == 422  # rejected by AskRequest before the route runs
     assert fake.requests == []
+
+
+def test_chat_page_is_served(api):
+    resp = api.get("/")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert 'fetch("/agent/ask"' in resp.text  # the page talks to the agent endpoint

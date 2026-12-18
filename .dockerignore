@@ -1,0 +1,22 @@
+# Secrets: compose passes the settings at run time; the image never holds them.
+.env
+
+# Local environment and tool caches.
+venv
+.git
+.vscode
+.idea
+.pytest_cache
+**/__pycache__
+*.zip
+
+# Not needed to run the app (the tests import eval).
+eval
+tests
+pytest.ini
+
+# Personal notes and scratch files.
+self_doc
+CLAUDE.md
+app/live_smoke_test.md
+scripts/temp.py

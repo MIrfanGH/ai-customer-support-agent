@@ -1,0 +1,36 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    # Local-only login: the db port is not published, so only the app can reach it.
+    # Not in .env: app/config.py rejects keys it doesn't know.
+    environment:
+      POSTGRES_USER: llm_user
+      POSTGRES_PASSWORD: change_me
+      POSTGRES_DB: customer_support_agent
+    # Named volume: the data survives restarts and `down`; only `down -v` deletes it.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Healthy only once Postgres accepts network connections, as the app makes them.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "llm_user", "-d", "customer_support_agent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: . # this (build) needs to run after evere code change, so we don't use a prebuilt image.
+    # Reachable from this machine only, at http://localhost:8000.
+    ports:
+      - "127.0.0.1:8000:8000"
+    # OPENAI_API_KEY and the optional settings come from .env at run time.
+    env_file: .env
+    # Overrides .env's localhost:5433: inside the network the database is "db" on 5432.
+    environment:
+      DATABASE_URL: postgresql://llm_user:change_me@db:5432/customer_support_agent
+    # The app opens its DB pool at start-up, so it waits until the db is healthy.
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

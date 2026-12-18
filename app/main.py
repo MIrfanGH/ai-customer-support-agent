@@ -1,8 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from app.agent.memory import checkpointer
 from app.api.routes import router
+
+CHAT_PAGE = Path(__file__).parent / "static" / "chat.html"  # next to this file, whatever the working directory
 
 
 @asynccontextmanager
@@ -24,3 +28,9 @@ app = FastAPI(
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 app.include_router(router)
+
+
+@app.get("/", include_in_schema=False)  # a page, not an API endpoint, so it stays out of Swagger
+def chat_page():
+    """Serve the browser chat page, which talks to /agent/ask."""
+    return FileResponse(CHAT_PAGE)
