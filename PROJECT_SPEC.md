@@ -17,6 +17,8 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - POST /agent/ask: LangGraph agent with search_docs, create_ticket and get_ticket_status; at most 5 LLM calls per turn, then a ticket (also on a tool failure).
 - Multi-turn memory on /agent/ask: state saved per thread_id in Postgres (LangGraph checkpointer), survives restarts. /ask stays single-turn.
 - Eval: 41-case golden set, baseline 37/41, now 40/41 (see eval/REPORT.md).
+- Docker Compose runs the app and a pgvector Postgres locally with one command: healthcheck, data in a named volume that survives restarts and down/up.
+- Chat page at GET /: talks to /agent/ask and keeps the thread_id; same 1000-character limit as the API.
 
 ## Planned
 - User document upload and per-user querying (data isolation to be designed with it)
@@ -24,6 +26,7 @@ Single-tenant for now, no accounts. Planned: users upload their own documents an
 - Redis caching
 - Hybrid search, reranking
 - Agent memory: history trimming, cleanup of old threads, thread ownership (with auth)
+- Deployment: EC2 with Nginx and HTTPS (the compose database login must move out of the file first)
 
 ## Must NOT do
 - No refunds, payment actions, or modifying user data.

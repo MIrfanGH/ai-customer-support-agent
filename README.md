@@ -23,7 +23,7 @@ The demo corpus is the product documentation of my own SaaS, [MyDailyBlog](https
 | LLM | OpenAI `gpt-4o-mini`, tool calling |
 | Agent | LangGraph (`StateGraph`), Postgres checkpointer (`langgraph-checkpoint-postgres`) |
 | Chunk budgeting | tiktoken (`cl100k_base`) |
-| Local infra | Docker (`pgvector-db`) |
+| Local infra | Docker Compose (app + pgvector) |
 
 ---
 
@@ -149,6 +149,7 @@ ai-customer-support-agent/
 │   ├── main.py              FastAPI app
 │   ├── config.py            settings from .env
 │   ├── api/routes.py        POST /ask, POST /agent/ask
+│   ├── static/chat.html     chat page, served at GET /
 │   ├── answering/service.py answer_or_escalate() - the pipeline
 │   ├── agent/               LangGraph agent: graph, tools, schemas, memory (checkpointer)
 │   ├── llm/                 client, prompts, tools, schemas, messages, llm_utils
@@ -161,6 +162,9 @@ ai-customer-support-agent/
 ├── eval/                    golden_set.json, grading.py, run_golden_set.py, results/baseline.json, REPORT.md
 ├── tests/                   pytest: grading, service, api, chunker, agent, agent memory, retrieval metrics (offline, mocked LLM)
 ├── docs/                    architecture.md, decisions.md, smoke_test.md
+├── Dockerfile               app image
+├── docker-compose.yml       app + pgvector, healthcheck, named volume
+├── .env.example             settings to copy into .env
 ├── PROJECT_SPEC.md
 └── COSTS.md
 ```
@@ -188,7 +192,7 @@ docker run -d --name pgvector-db -p 5433:5432 \
   -e POSTGRES_USER=llm_user \
   -e POSTGRES_PASSWORD=change_me \
   -e POSTGRES_DB=customer_support_agent \
-  pgvector/pgvector:pg16
+  pgvector/pgvector:pg17
 ```
 
 
@@ -215,6 +219,26 @@ Re-running ingestion is safe (idempotent upsert). `init_db` needs a DB user allo
 
 ---
 
+
+##  Run with Docker
+
+`docker compose` starts two containers on a private network: the app and a pgvector Postgres. Needs Docker with Compose v2. First time: copy `.env.example` to `.env` and fill in `OPENAI_API_KEY`.
+
+```bash
+docker compose up --build -d         # db first (waits for its healthcheck), then the app: init_db + uvicorn
+docker compose run --rm app python -m app.ingestion.pipeline   # first run only: load the docs
+docker compose logs -f app           # follow the app's logs
+```
+
+Chat page: http://localhost:8000 · Swagger: http://localhost:8000/docs
+
+- Settings come from `.env` at run time; the image never contains it. Compose points `DATABASE_URL` at its own database, so `.env`'s value is used only for a local run.
+- The app listens on `127.0.0.1:8000` (this machine only). The database port is not published, so only the app can reach it; its login in `docker-compose.yml` is for local use only.
+- The database lives in the `pgdata` volume, so `docker compose down` then `up` keeps the data.
+- **`docker compose down -v` deletes the volume and all its data** (docs, tickets, conversations). Run ingestion again afterwards.
+- The image holds a copy of the code: after a change, rebuild with `docker compose up --build -d`.
+
+---
 
 ##  Try It
 
@@ -264,7 +288,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 
 **Baseline 37/41, now 40/41** after two fixes (citations and the answer/escalate prompt). The remaining failure is a Hinglish query blocked at retrieval (P05). Details: [`eval/REPORT.md`](eval/REPORT.md).
 
-**Tests.** `python -m pytest` runs 120 offline tests in about 3s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline, the `/ask` route and the agent (with an in-memory checkpointer) with OpenAI, the DB and retrieval faked, including scripted OpenAI errors. No API key or DB needed.
+**Tests.** `python -m pytest` runs 121 offline tests in about 3s, **all passing**. Unit tests cover the grader and chunker; integration tests run the real pipeline, the `/ask` route and the agent (with an in-memory checkpointer) with OpenAI, the DB and retrieval faked, including scripted OpenAI errors. No API key or DB needed.
 
 ---
 
@@ -276,7 +300,7 @@ Needs the DB running and `OPENAI_API_KEY`. Results are written to `eval/results/
 - **Non-English queries** score lower against the English-only corpus.
 - **Failure handling covers OpenAI, not the database.** OpenAI errors (after a 30 s timeout and the SDK's 2 retries) and no valid tool call after 3 attempts become tickets instead of 500s, in `/ask` and the agent, so during an OpenAI outage every question lands in the human queue. A database failure while creating that ticket still returns a 500.
 - Gate 1 tickets do not store retrieved sources.
-- **Agent memory is basic.** Every turn resends the whole thread (no trimming), so cost grows with length and a long thread will eventually hit the context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation. Responses describe only the current turn: questions about the conversation itself ("What did I ask first?") are answered from history with empty `sources`, and a turn about an earlier ticket returns `ticket_id: null`.
+- **Agent memory is basic.** Every turn resends the whole thread (no trimming), so cost grows with length and a long thread will eventually hit the context limit. Saved threads are never deleted. There is no thread ownership: anyone with a `thread_id` can continue that conversation. Questions about the conversation itself ("What did I ask first?") are unreliable: the prompt allows the history only to resolve references such as "that ticket", never as the source of an answer, and in live runs the agent has both answered and refused them. Responses describe only the current turn: a turn about an earlier ticket returns `ticket_id: null`.
 - Not built yet: user document upload, background processing (Celery), caching (Redis), reranking, hybrid search, streaming, and auth.
 
 ---

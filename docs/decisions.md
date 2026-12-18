@@ -37,3 +37,10 @@
 
 ## 6. Agent tool failures stay tickets
 **Decision:** any exception inside an agent tool becomes a ticket (S00), bugs included, while elsewhere only OpenAI errors are caught; the user gets a human handoff instead of a 500, and `logger.exception` keeps the full traceback so a bug is still visible in the log.
+
+## 7. Docker Compose: database login in the compose file, app on 127.0.0.1, db port not published
+**Decision:** `docker-compose.yml` sets the db service's user, password and database, and the app's `DATABASE_URL` points at `db:5432`; everything else comes from `.env` through `env_file`. The app is published on `127.0.0.1:8000` only; the db port is not published.
+**Why:**
+- `app/config.py` rejects any unknown key in `.env` (`extra_forbidden`), so a `POSTGRES_PASSWORD` line there would break the local app at import (checked).
+- With no published db port, only the app container can reach the database, so a local-only password is acceptable. Binding to 127.0.0.1 keeps other devices on the network from using the app and its OpenAI key.
+**Trade-off:** the password sits in a committed file, which is fine only locally; it must move out before deploying. Postgres reads it only when the volume is first created, so changing it later needs `down -v` or an `ALTER USER`.
